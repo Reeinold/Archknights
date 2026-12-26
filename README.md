@@ -1,8 +1,16 @@
-# Archknights
+<div align="center">
+  <img src="docs/images/archknights-logo.png" alt="Archknights Logo" width="128" />
+  <h1>Archknights</h1>
+  <p><strong>Community Native Linux Desktop Client for Arknights EN PC</strong></p>
+  <p>
+    <a href="https://github.com/Reeinold/Archknights/releases"><img src="https://img.shields.io/github/v/release/Reeinold/Archknights?include_prereleases&style=flat-square&color=00b8f0" alt="Release" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/Reeinold/Archknights?style=flat-square&color=22c55e" alt="License: MIT" /></a>
+    <img src="https://img.shields.io/badge/Platform-Linux%20x86__64-0d131d?style=flat-square&logo=linux&logoColor=white" alt="Platform: Linux x86_64" />
+    <img src="https://img.shields.io/badge/Built%20with-GTK4%20%2B%20Go-3584e4?style=flat-square" alt="Built with GTK4 + Go" />
+  </p>
+</div>
 
-**Community Native Linux Desktop Client for Arknights EN**
-
-Archknights is a lightweight, native Linux launcher built with **GTK4 + Go** (~8 MB single binary, no Electron or browser overhead) for the official **Arknights EN PC Client**. It speaks directly to Yostar's official launcher API to download, verify, update, and launch Arknights on Linux through **Proton / UMU / Wine**.
+**Archknights** is a lightweight, native Linux launcher built with **GTK4 + Go** (~8 MB single binary, no Electron or browser overhead) for playing the official **Arknights EN PC Client** on Linux (**Arch Linux, CachyOS, Fedora, Bazzite, Ubuntu, Debian, and SteamOS**). It speaks directly to Yostar's official launcher API to download, verify, update, and launch Arknights via **Proton, UMU, Wine, and DXVK** on **Hyprland, KDE Plasma, GNOME, Sway, and X11**.
 
 > **Unofficial Community Project:** Archknights is an independent open-source project and is **not** affiliated with, endorsed by, or supported by Hypergryph or Yostar.
 
