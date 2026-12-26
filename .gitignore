@@ -1,0 +1,6 @@
+# Compiled binaries & release artifacts
+/arknights-linux-launcher
+/dist/
+*.tmp
+*.log
+.DS_Store

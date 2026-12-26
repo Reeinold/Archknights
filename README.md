@@ -1,0 +1,197 @@
+# Archknights
+
+**Community Native Linux Desktop Client for Arknights EN**
+
+Archknights is a lightweight, native Linux launcher built with **GTK4 + Go** (~8 MB single binary, no Electron or browser overhead) for the official **Arknights EN PC Client**. It speaks directly to Yostar's official launcher API to download, verify, update, and launch Arknights on Linux through **Proton / UMU / Wine**.
+
+> **Unofficial Community Project:** Archknights is an independent open-source project and is **not** affiliated with, endorsed by, or supported by Hypergryph or Yostar.
+
+---
+
+## Why I Built Archknights
+
+The official Arknights EN PC launcher (`Arknights_EN_Gamelauncher-1.8.1-setup.exe`) is distributed as a Windows-only executable. I built **Archknights** for the Linux community so players can install, update, and enjoy the official Arknights PC client natively on Linux — without needing to install Windows, dual-boot, or rely on heavy emulators.
+
+---
+
+## Important Notices
+
+> **⚠️ In-Game Payments Have NOT Been Tested**
+> Real-money purchases / top-up checkout flows inside the game have **not** been tested on Linux yet. Please use caution or complete purchases on an officially supported platform (Android, iOS, or official Windows client) until payment behavior is verified.
+
+> **🌐 Language Support (Launcher vs. In-Game Text)**
+> The **Archknights launcher UI** supports **5 languages** — **English, Indonesian, Japanese, Chinese, and Korean** — with a first-run language picker and a switcher in the top bar.
+> **However, in-game text and voice languages are controlled by Arknights itself** and must be configured inside the game's own Settings menu.
+
+---
+
+## Tested Hardware & Multi-GPU / Multi-Distro Support
+
+Archknights was developed and benchmarked primarily on:
+
+| Component | Tested Development Machine |
+|---|---|
+| **OS / Distro** | Arch Linux |
+| **Desktop / Compositor** | Hyprland 0.57.2 (Lua IPC) |
+| **CPU** | AMD Ryzen 7 255 (8C / 16T, Zen 4) |
+| **GPU / Driver** | **AMD Radeon 780M Graphics (Mesa RADV Phoenix, GPL)** |
+| **Runner** | Proton - Experimental (`ntsync` enabled) |
+| **Display** | 1920×1200 @ 60 Hz (`eDP-1`) |
+
+**NVIDIA & Intel GPUs are supported too** — Archknights automatically inspects `/sys/class/drm/card*/device/vendor`, CPU thread count, kernel `/dev/ntsync`, and your Hyprland/DE environment at launch:
+
+- **AMD (RADV)**: Enables `AMD_VULKAN_ICD=RADV` and `RADV_PERFTEST=gpl` automatically.
+- **NVIDIA**: Avoids hiding the GPU, skips RADV-only flags, and creates a dedicated `__GL_SHADER_DISK_CACHE_PATH`.
+- **Intel**: Skips RADV-only flags and tunes DXVK compiler threads to your CPU count (`clamp(threads/4, 2, 4)`).
+- **Distros & Runners**: Automatically discovers **Steam**, **Debian Steam**, **Flatpak Steam**, **Heroic** (native & Flatpak), **`proton-cachyos`**, **`GE-Proton`**, **`umu-launcher`**, and system **Wine** across **Arch, CachyOS, Fedora/Bazzite, Ubuntu/Debian, and SteamOS**.
+- **Compositors**: Supports **Hyprland 0.57+ (Lua)**, **Hyprland <0.57 (classic `windowrulev2`)**, and safely no-ops on **KDE Plasma, GNOME, Sway, and X11**.
+
+*Community test reports and benchmarks from **NVIDIA** and **Intel** users are warmly welcome!*
+
+---
+
+## Key Features
+
+- **Native GTK4 Desktop UI (~8 MB binary)**: Rhodes Island dark theme, live official backgrounds, rotating event banners, synced News tabs, desktop tray icon (`StatusNotifierItem` / Waybar), and real-time log console.
+- **Official Yostar Launcher API**: Downloads directly from Yostar's CDN with MD5 `Authorization` signing compatible with `manifest.json` and `game-launcher-config.json`.
+- **Parallel Resumable Downloader & CRC64 Repair**: 1–16 parallel workers, HTTP `Range` resume, Primary ↔ Backup CDN failover, diff updates, and **CRC64 verification** for critical binaries (`.dll`, `.exe`, `.gryph`, `/u8data/*`, `/webviewconfig/*`).
+- **Isolated Install Folder**: Automatically creates a dedicated `Archknights/` subfolder when picking a generic directory (while keeping existing `Arknights_EN/` installs intact without double-nesting).
+- **Smooth Performance Preset (No Forced VSync)**: Kernel sync (`NTSYNC` / `FSYNC` / `ESYNC`), DXVK Graphics Pipeline Library, async shader cache, `PROTON_NO_XIM=1`, `dxgi.maxFrameLatency=2`, and a `dxgi.maxFrameRate=120` ceiling to prevent Wine timer overshoot and loading-screen spikes without forcing VSync.
+- **WiFi Reconnect Anti-Freeze (`libak_net_guard.so`)**: Embedded `LD_PRELOAD` shim (x86_64, `GLIBC_2.34+`) that bounds TCP retry timeouts (~12 s instead of 15 min) and prefers IPv4 first on dual-stack ISPs to prevent Unity/WinHTTP freezes and intermittent HTTP 400 mismatches.
+- **Isolated Release Channels (`Stable` / `Experimental`)**: Built-in GitHub Releases self-updater with SHA-256 checksum & ELF validation, atomic replacement, and an opt-in **Experimental** toggle inside Settings.
+
+---
+
+## Isolated Release Channels (Stable vs. Experimental)
+
+Public builds are **completely isolated** from local development changes — nothing changes for users until an official GitHub Release tag is published.
+
+| Channel | Default | Receives | Best For |
+|---|---|---|---|
+| **Stable** | ✅ On (default) | Official public releases (`v1.0.0`, `v1.0.1`, ...) only | Everyone who wants predictable, tested builds |
+| **Experimental** | Off (opt-in toggle) | Early pre-releases (`v1.1.0-exp.1`, `-rc.1`, `-beta.1`, ...) plus newer stable releases | Testers who want fixes and new features early |
+
+To switch channels, open **Settings → Experimental Update Channel** inside Archknights and click **Save**. When a matching release is published on [GitHub Releases](https://github.com/Reeinold/Archknights/releases), Archknights notifies you and lets you click **Update & Restart** (verified via `SHA256SUMS.txt` and ELF header checks).
+
+---
+
+## Development Journey (Phases 1–5)
+
+Here is how Archknights evolved across real testing sessions on Linux:
+
+### Phase 1 — Reverse-Engineering & First Launch on RADV
+Unpacked the official Windows launcher protocol, built the Go downloader and GTK4 client, and got Arknights running directly on Linux via Proton + Mesa RADV (early unoptimized lobby baseline at ~13 FPS with default DXVK/shader settings).
+
+![Phase 1: Early lobby boot on AMD Radeon 780M RADV](docs/images/phase1-early-lobby-radv.jpg)
+
+### Phase 2 — Taming the In-Game News Popup on Hyprland
+Arknights opens in-game News as a separate CefViewWing/Unity `Form` window. On tiling/fullscreen Wayland compositors, it repeatedly opened blurred behind the game, stalled at low FPS, rendered with black letterboxing, or got tiled 50/50 side-by-side until we implemented the Hyprland Lua/classic overlay watcher and fixed `hl.dsp.window.float` (`action = 'enable'` instead of `'set'`).
+
+| News hidden behind blurred game | Early black-bordered News popup |
+|---|---|
+| ![News behind blur](docs/images/phase2-news-behind-blur.jpg) | ![Early News popup](docs/images/phase2-news-popup-early.jpg) |
+
+| Fullscreen transition stall | News tiled side-by-side bug |
+|---|---|
+| ![Fullscreen stall](docs/images/phase2-news-fullscreen-stall.jpg) | ![News tiled bug](docs/images/phase2-news-tiled-bug.jpg) |
+
+### Phase 3 — Error Code 400 & Windowed Split Debugging
+Tracked down intermittent **"Verification system service failed (Error code: 400)"** to corrupted 256-byte `.gryph` signature files and dual-stack IPv4/IPv6 mismatches — permanently solved with mandatory CRC64 checking on `.gryph`/`.dll`/`.exe` files plus IPv4-first DNS preference in `libak_net_guard.so`. Also resolved half-screen rendering artifacts during window mode transitions.
+
+| Error code 400 investigation | Half-screen viewport artifact |
+|---|---|
+| ![Error code 400](docs/images/phase3-error-400.jpg) | ![Split window bug](docs/images/phase3-split-window-bug.jpg) |
+
+### Phase 4 — Polished GTK4 UI, Live News Sync & Clean Updates
+Refined the launcher UI with synced official banners and News tabs, tray integration, 5-language picker, clean in-game updates without post-update crashes, and an adaptive cross-GPU/cross-distro preset.
+
+| Archknights GTK4 launcher paired with in-game News | Clean in-game update screen |
+|---|---|
+| ![Launcher UI and News](docs/images/phase4-launcher-ui-and-news.jpg) | ![In-game update clean](docs/images/phase4-ingame-update-clean.jpg) |
+
+### Phase 5 — Stable 60 FPS & High-FPS Combat Benchmarks
+After removing forced VSync, tuning `DXVK_GPLASYNCCACHE=1`, `dxvk.enableGraphicsPipelineLibrary=True`, `dxgi.maxFrameLatency=2`, `dxgi.maxFrameRate=120`, and `PROTON_NO_XIM=1`, combat and auto-deploy stabilized smoothly on the AMD Radeon 780M iGPU (both at 60 FPS V-Sync/menu pacing and uncapped up to 120–140 FPS before the ceiling cap).
+
+| Stable 60 FPS combat (16.7 ms) | Auto-deploy combat (65 FPS DXVK / 116 AVG) |
+|---|---|
+| ![Stable 60 FPS combat](docs/images/phase5-combat-60fps-stable.jpg) | ![Auto-deploy combat](docs/images/phase5-combat-autodeploy.jpg) |
+
+| High-FPS stage benchmark (133 FPS) | Heavy combat benchmark (140 FPS) |
+|---|---|
+| ![133 FPS stage benchmark](docs/images/phase5-combat-133fps.jpg) | ![140 FPS combat benchmark](docs/images/phase5-combat-140fps.jpg) |
+
+---
+
+## Installation
+
+### Option 1: Prebuilt Linux Release (Recommended)
+1. Download the latest `Archknights-v*-linux-x86_64.tar.gz` from [GitHub Releases](https://github.com/Reeinold/Archknights/releases).
+2. Extract and install the desktop entry + icon:
+   ```bash
+   tar -xzf Archknights-v*-linux-x86_64.tar.gz
+   chmod +x install-desktop-entry.sh arknights-linux-launcher
+   ./install-desktop-entry.sh
+   ```
+3. Launch **Archknights** from your application menu (or run `~/.local/bin/arknights-linux-launcher`).
+
+### Option 2: Build from Source
+Prerequisites: **Go 1.22+**, **GCC**, **pkg-config**, and **GTK4 development headers**.
+
+```bash
+# Arch Linux / CachyOS / EndeavourOS
+sudo pacman -S go gcc pkgconf gtk4
+
+# Fedora / Bazzite
+sudo dnf install golang gcc pkgconf-pkg-config gtk4-devel
+
+# Ubuntu / Debian / Pop!_OS
+sudo apt install golang-go gcc pkg-config libgtk-4-dev
+```
+
+```bash
+git clone https://github.com/Reeinold/Archknights.git
+cd Archknights
+go build -ldflags="-s -w" -o arknights-linux-launcher .
+./install-desktop-entry.sh
+```
+
+### Installing a Compatibility Runner (Required to Play)
+Because Arknights' PC client is a Windows executable (`.exe`), install one of these runners:
+
+- **Arch / CachyOS**: `sudo pacman -S wine` or `yay -S umu-launcher proton-ge-custom-bin` (CachyOS users can also use `proton-cachyos`, automatically prioritized).
+- **Steam**: Any Steam **Proton - Experimental** or **GE-Proton** build is detected automatically (native, Debian, Flatpak, or Heroic).
+- **Fedora**: `sudo dnf install wine`
+- **Ubuntu / Debian**: `sudo apt install wine64`
+
+---
+
+## Maintainer: Publishing Isolated Releases
+
+Use the helper script to validate, test, package, and tag a release:
+
+```bash
+# Publish a Stable release (visible to ALL users)
+./scripts/release.sh stable 1.0.1
+git push origin main v1.0.1
+
+# Publish an Experimental pre-release (visible ONLY to users with Experimental toggled ON)
+./scripts/release.sh experimental 1.1.0-exp.1
+git push origin main v1.1.0-exp.1
+```
+
+GitHub Actions (`.github/workflows/release.yml`) automatically runs `gcc -Wall -Wextra`, `go vet`, `go test -race`, builds the x86_64 release tarball + `SHA256SUMS.txt`, and publishes it as a GitHub Release (`prerelease: true` for experimental tags, `false` for stable tags).
+
+---
+
+## Roadmap & Future Plans
+
+- **Arknights CN Server support via Bilibili** (separate server profile alongside Global/EN).
+- Real-world verification of in-game payment/checkout flows on Linux.
+- Community benchmarks & tuning feedback for **NVIDIA** and **Intel** GPUs.
+- Optional Flatpak / AppImage packaging.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).

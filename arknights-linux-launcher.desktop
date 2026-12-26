@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Archknights
+Comment=Archknights — Community Native Linux Client for Arknights EN (Yostar API)
+Exec=arknights-linux-launcher
+Icon=com.community.arknights.linuxlauncher
+Terminal=false
+Categories=Game;
+StartupWMClass=com.community.arknights.linuxlauncher

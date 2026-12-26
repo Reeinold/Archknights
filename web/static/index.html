@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Arknights EN — Linux Web Launcher</title>
+  <link rel="icon" type="image/png" href="/static/icon.png" />
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div id="bg-layer" class="bg-layer"></div>
+  <div class="bg-overlay"></div>
+
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="rhodes-diamond">
+          <span>AK</span>
+        </div>
+        <div>
+          <h1 class="brand-title">ARKNIGHTS <span class="badge-en">EN</span></h1>
+          <p class="brand-sub" data-i18n="subtitle">Community Linux Web Launcher · Yostar Protocol v1.8.1</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div id="server-pill" class="pill pill-muted">
+          <span class="dot"></span>
+          <span id="server-pill-text">Connecting...</span>
+        </div>
+
+        <div id="runner-pill" class="pill pill-muted" title="Linux Compatibility Runner">
+          <span class="dot"></span>
+          <span id="runner-pill-text">Runner: Auto</span>
+        </div>
+
+        <button id="btn-lang" class="icon-btn" title="Switch Language">ID / EN</button>
+        <button id="btn-console" class="icon-btn" data-i18n="consoleBtn">Console</button>
+        <button id="btn-settings" class="icon-btn" data-i18n="settingsBtn">Settings</button>
+      </div>
+    </header>
+
+    <!-- Notice Banner (from Yostar API if active) -->
+    <div id="notice-banner" class="notice-banner hidden">
+      <span class="notice-tag">NOTICE</span>
+      <span id="notice-text"></span>
+    </div>
+
+    <!-- Main Grid -->
+    <main class="main-grid">
+      <!-- Left Column: Banners & News -->
+      <section class="panel media-panel">
+        <div class="carousel" id="banner-carousel">
+          <div class="carousel-placeholder" id="banner-placeholder">
+            <div class="rhodes-mark">RHODES ISLAND</div>
+            <p data-i18n="bannerFallback">Menunggu banner resmi dari server Yostar...</p>
+          </div>
+          <a id="banner-link" href="https://www.arknights.global/" target="_blank" rel="noopener" class="hidden">
+            <img id="banner-img" alt="Arknights Official Banner" />
+          </a>
+          <div class="carousel-dots" id="banner-dots"></div>
+        </div>
+
+        <div class="news-section">
+          <div class="news-header">
+            <div class="news-tabs" id="news-tabs">
+              <button class="news-tab active" data-i18n="newsTitle">Announcements</button>
+            </div>
+            <a href="https://www.arknights.global/" target="_blank" rel="noopener" class="official-link" data-i18n="officialSite">Official Site ↗</a>
+          </div>
+          <ul class="news-list" id="news-list">
+            <li class="news-empty" data-i18n="loadingNews">Memuat berita resmi...</li>
+          </ul>
+        </div>
+
+        <div class="social-row" id="social-row"></div>
+      </section>
+
+      <!-- Right Column: Game Control & Telemetry -->
+      <section class="panel control-panel">
+        <div class="status-grid">
+          <div class="stat-card">
+            <span class="stat-label" data-i18n="localVersion">Versi Terpasang</span>
+            <strong id="local-version" class="stat-value">—</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label" data-i18n="serverVersion">Versi Server</span>
+            <strong id="server-version" class="stat-value">—</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label" data-i18n="installSize">Ukuran Client</span>
+            <strong id="game-size" class="stat-value">—</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label" data-i18n="diskFree">Ruang Disk Tersedia</span>
+            <strong id="disk-free" class="stat-value">—</strong>
+          </div>
+        </div>
+
+        <div class="path-box">
+          <span class="path-label" data-i18n="installDir">Direktori Game</span>
+          <code id="game-dir-display" class="path-value">~/Games/YostarGames/Archknights</code>
+        </div>
+
+        <!-- Linux Info Callout -->
+        <div id="linux-runner-warning" class="callout callout-warn hidden">
+          <strong data-i18n="noRunnerTitle">Wine / Proton belum terdeteksi!</strong>
+          <p data-i18n="noRunnerDesc">
+            Client PC Arknights adalah binary Windows (.exe). Anda tetap bisa mengunduh &amp; memperbarui file game sekarang, namun untuk menjalankannya di Linux silakan install <code>umu-launcher</code> atau <code>wine</code>.
+          </p>
+        </div>
+
+        <!-- Download / Verification Progress Box -->
+        <div id="progress-box" class="progress-box hidden">
+          <div class="progress-top">
+            <span id="progress-message">Downloading...</span>
+            <strong id="progress-percent">0%</strong>
+          </div>
+          <div class="progress-track">
+            <div id="progress-fill" class="progress-fill" style="width: 0%"></div>
+          </div>
+          <div class="progress-meta">
+            <span id="progress-bytes">0 B / 0 B</span>
+            <span id="progress-speed">0 B/s</span>
+            <span id="progress-eta">ETA --</span>
+            <span id="progress-files">0 / 0 files</span>
+          </div>
+          <div id="progress-current-file" class="progress-file"></div>
+        </div>
+
+        <!-- Error Alert -->
+        <div id="error-box" class="callout callout-err hidden"></div>
+
+        <!-- Primary CTA + Secondary Tools -->
+        <div class="cta-area">
+          <button id="btn-primary" class="btn-primary" disabled>
+            <span id="btn-primary-label">CHECKING...</span>
+          </button>
+          <button id="btn-pause" class="btn-secondary hidden" data-i18n="pauseBtn">Pause</button>
+        </div>
+
+        <div class="tools-row">
+          <button id="btn-refresh" class="btn-ghost" data-i18n="checkUpdateBtn">Cek Update</button>
+          <button id="btn-repair" class="btn-ghost" data-i18n="repairBtn">Verifikasi &amp; Repair (CRC64)</button>
+          <button id="btn-uninstall" class="btn-ghost btn-danger-ghost" data-i18n="uninstallBtn">Uninstall</button>
+        </div>
+
+        <!-- Protocol Info Footer -->
+        <div class="protocol-footer">
+          <div><span>API:</span> <code>api-launcher-en.yo-star.com</code></div>
+          <div><span>Integrity:</span> <code>CRC64-ECMA-182 + MD5 VC</code></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 data-i18n="settingsTitle">Pengaturan Launcher Linux</h2>
+        <button id="close-settings" class="modal-close">&times;</button>
+      </div>
+      <form id="settings-form" class="modal-body">
+        <label class="field">
+          <span data-i18n="fieldGameDir">Direktori Instalasi Game</span>
+          <input type="text" id="set-game-dir" required />
+        </label>
+
+        <label class="field">
+          <span data-i18n="fieldRunner">Linux Compatibility Runner (Wine / Proton / UMU)</span>
+          <select id="set-runner-id"></select>
+        </label>
+
+        <label class="field hidden" id="custom-runner-wrap">
+          <span data-i18n="fieldCustomRunner">Custom Runner Command (contoh: /usr/bin/wine64)</span>
+          <input type="text" id="set-custom-runner" placeholder="umu-run" />
+        </label>
+
+        <label class="field">
+          <span>WINEPREFIX / Proton Prefix Path</span>
+          <input type="text" id="set-wine-prefix" required />
+        </label>
+
+        <div class="field-row">
+          <label class="checkbox-field">
+            <input type="checkbox" id="set-gamemode" />
+            <span>GameMode (<code>gamemoderun</code>)</span>
+          </label>
+          <label class="checkbox-field">
+            <input type="checkbox" id="set-mangohud" />
+            <span>MangoHud (<code>mangohud</code>)</span>
+          </label>
+        </div>
+
+        <div class="field-row">
+          <label class="field">
+            <span data-i18n="fieldConcurrency">Koneksi Download Paralel (1–16)</span>
+            <input type="number" id="set-concurrency" min="1" max="16" value="8" />
+          </label>
+          <label class="field">
+            <span data-i18n="fieldProxy">HTTP/HTTPS Proxy (opsional)</span>
+            <input type="text" id="set-proxy" placeholder="http://127.0.0.1:7890" />
+          </label>
+        </div>
+
+        <label class="field">
+          <span data-i18n="fieldExtraEnv">Extra Environment Variables (1 per baris: KEY=VALUE)</span>
+          <textarea id="set-extra-env" rows="3" placeholder="DXVK_HUD=fps&#10;PROTON_ENABLE_WAYLAND=1"></textarea>
+        </label>
+
+        <div class="modal-footer">
+          <button type="button" id="cancel-settings" class="btn-secondary" data-i18n="cancelBtn">Batal</button>
+          <button type="submit" class="btn-primary btn-sm" data-i18n="saveBtn">Simpan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Console Modal -->
+  <div id="console-modal" class="modal hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 data-i18n="consoleTitle">Live Downloader &amp; Runner Console</h2>
+        <button id="close-console" class="modal-close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="console-tabs">
+          <button class="console-tab active" data-tab="downloader">Downloader Logs</button>
+          <button class="console-tab" data-tab="runner">Game Runner Logs</button>
+        </div>
+        <pre id="console-output" class="console-pre">No logs yet.</pre>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
