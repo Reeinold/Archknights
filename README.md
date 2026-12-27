@@ -151,18 +151,22 @@ curl -fsSL https://raw.githubusercontent.com/Reeinold/Archknights/main/scripts/i
 curl -fsSL https://raw.githubusercontent.com/Reeinold/Archknights/main/scripts/install.sh | bash -s -- --experimental
 ```
 
-### Option 2: Arch Linux / CachyOS via AUR (`yay`)
-AUR packaging files are included under [`aur/archknights-bin`](aur/archknights-bin) and [`aur/archknights`](aur/archknights):
+### Option 2: Arch Linux / CachyOS (`pacman` / `makepkg` / AUR)
+Install directly with `pacman -U` right now (prebuilt `.pkg.tar.zst` attached to each GitHub Release):
 
 ```bash
-# Once published to AUR by the maintainer:
-yay -S archknights-bin
+sudo pacman -U https://github.com/Reeinold/Archknights/releases/download/v1.0.0/archknights-bin-1.0.0-1-x86_64.pkg.tar.zst
+```
 
-# Or build & install locally right now from this repo:
+Or build/install locally from the included PKGBUILDs ([`aur/archknights-bin`](aur/archknights-bin) and [`aur/archknights`](aur/archknights)):
+
+```bash
 git clone https://github.com/Reeinold/Archknights.git
 cd Archknights/aur/archknights-bin
 makepkg -si
 ```
+
+> **AUR (`yay -S archknights-bin`) Status:** Arch Linux has temporarily paused new AUR account registrations. The `PKGBUILD` and `.SRCINFO` files are already prepared and will be published to AUR as soon as registrations reopen.
 
 ### Option 3: Manual Prebuilt Linux Release
 1. Download the latest `Archknights-v*-linux-x86_64.tar.gz` from [GitHub Releases](https://github.com/Reeinold/Archknights/releases).

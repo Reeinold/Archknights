@@ -30,7 +30,7 @@ jobs:
       - name: Install GTK4 & build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc pkg-config libgtk-4-dev
+          sudo apt-get install -y gcc pkg-config libgtk-4-dev libarchive-tools zstd
 
       - name: Resolve release metadata
         id: meta
@@ -58,18 +58,22 @@ jobs:
           go vet ./...
           go test -race -count=1 ./...
 
-      - name: Build release archive and SHA256SUMS
+      - name: Build release archives and SHA256SUMS
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
           VERSION="${{ steps.meta.outputs.version }}"
           CHANNEL="${{ steps.meta.outputs.channel }}"
+          PKGVER="${VERSION//-/.}"
           ARCHIVE="Archknights-${TAG}-linux-x86_64.tar.gz"
+          ARCH_PKG="archknights-bin-${PKGVER}-1-x86_64.pkg.tar.zst"
           mkdir -p dist/pkg/assets
           go build -ldflags="-s -w -X arknights-linux-launcher/internal/updater.AppVersion=${VERSION} -X arknights-linux-launcher/internal/updater.AppChannel=${CHANNEL} -X arknights-linux-launcher/internal/updater.DefaultRepo=${{ github.repository }}" -o dist/pkg/arknights-linux-launcher .
           cp install-desktop-entry.sh README.md LICENSE dist/pkg/
           cp assets/icon.png dist/pkg/assets/icon.png
           tar -czf "dist/${ARCHIVE}" -C dist/pkg arknights-linux-launcher install-desktop-entry.sh assets/icon.png README.md LICENSE
-          (cd dist && sha256sum "${ARCHIVE}" > SHA256SUMS.txt)
+          chmod +x scripts/build-arch-pkg.sh
+          ./scripts/build-arch-pkg.sh dist/pkg/arknights-linux-launcher "${VERSION}" dist
+          (cd dist && sha256sum "${ARCHIVE}" "${ARCH_PKG}" > SHA256SUMS.txt)
           ls -lh dist/
 
       - name: Publish GitHub Release
@@ -81,4 +85,5 @@ jobs:
           generate_release_notes: true
           files: |
             dist/Archknights-${{ steps.meta.outputs.tag }}-linux-x86_64.tar.gz
+            dist/archknights-bin-*.pkg.tar.zst
             dist/SHA256SUMS.txt
