@@ -1,0 +1,48 @@
+# Maintainer: Reeinold <Reeinold@users.noreply.github.com>
+pkgname=archknights
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Native Linux desktop launcher (GTK4 + Go) for Arknights EN PC Client via Proton, UMU, and Wine"
+arch=('x86_64')
+url="https://github.com/Reeinold/Archknights"
+license=('MIT')
+depends=('gtk4' 'glibc')
+makedepends=('go' 'gcc' 'pkgconf')
+optdepends=(
+  'umu-launcher: Recommended Proton runner outside Steam'
+  'wine: Run Arknights via system Wine'
+  'gamemode: Boost CPU/GPU priority while playing'
+  'mangohud: Live FPS and frame-time overlay'
+  'libnotify: Desktop update notifications'
+)
+provides=('archknights')
+conflicts=('archknights-bin' 'archknights-git')
+source=("${pkgname}-${pkgver}.tar.gz::https://github.com/Reeinold/Archknights/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "${srcdir}/Archknights-${pkgver}"
+  export CGO_ENABLED=1
+  go build \
+    -ldflags="-s -w -X arknights-linux-launcher/internal/updater.AppVersion=${pkgver} -X arknights-linux-launcher/internal/updater.AppChannel=stable -X arknights-linux-launcher/internal/updater.DefaultRepo=Reeinold/Archknights" \
+    -o arknights-linux-launcher .
+}
+
+package() {
+  cd "${srcdir}/Archknights-${pkgver}"
+  install -Dm755 arknights-linux-launcher "${pkgdir}/usr/bin/arknights-linux-launcher"
+  ln -s arknights-linux-launcher "${pkgdir}/usr/bin/archknights"
+  install -Dm644 assets/icon.png "${pkgdir}/usr/share/icons/hicolor/256x256/apps/com.community.arknights.linuxlauncher.png"
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  install -Dm644 /dev/stdin "${pkgdir}/usr/share/applications/archknights.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Archknights
+Comment=Archknights — Community Native Linux Client for Arknights EN (Yostar API)
+Exec=/usr/bin/arknights-linux-launcher
+Icon=com.community.arknights.linuxlauncher
+Terminal=false
+Categories=Game;
+StartupWMClass=com.community.arknights.linuxlauncher
+EOF
+}

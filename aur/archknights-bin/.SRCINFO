@@ -1,0 +1,21 @@
+pkgbase = archknights-bin
+	pkgdesc = Native Linux desktop launcher (GTK4 + Go) for Arknights EN PC Client via Proton, UMU, and Wine
+	pkgver = 1.0.0
+	pkgrel = 1
+	url = https://github.com/Reeinold/Archknights
+	arch = x86_64
+	license = MIT
+	depends = gtk4
+	depends = glibc
+	optdepends = umu-launcher: Recommended Proton runner outside Steam
+	optdepends = wine: Run Arknights via system Wine
+	optdepends = gamemode: Boost CPU/GPU priority while playing
+	optdepends = mangohud: Live FPS and frame-time overlay
+	optdepends = libnotify: Desktop update notifications
+	provides = archknights
+	conflicts = archknights
+	conflicts = archknights-git
+	source = archknights-bin-1.0.0.tar.gz::https://github.com/Reeinold/Archknights/releases/download/v1.0.0/Archknights-v1.0.0-linux-x86_64.tar.gz
+	sha256sums = d1e61f3cf21ec7f010097a35d8a3efb5811268256e9a95c899ffdb0f99c61eeb
+
+pkgname = archknights-bin

@@ -1,7 +1,7 @@
 <div align="center">
-  <img src="docs/images/archknights-logo.png" alt="Archknights Logo" width="128" />
+  <img src="docs/images/archknights-logo.png" alt="Archknights — Arknights Arch Linux Launcher Logo" width="128" />
   <h1>Archknights</h1>
-  <p><strong>Community Native Linux Desktop Client for Arknights EN PC</strong></p>
+  <p><strong>Arknights Linux &amp; Arknights Arch Linux Native PC Launcher</strong></p>
   <p>
     <a href="https://github.com/Reeinold/Archknights/releases"><img src="https://img.shields.io/github/v/release/Reeinold/Archknights?include_prereleases&style=flat-square&color=00b8f0" alt="Release" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/Reeinold/Archknights?style=flat-square&color=22c55e" alt="License: MIT" /></a>
@@ -10,7 +10,7 @@
   </p>
 </div>
 
-**Archknights** is a lightweight, native Linux launcher built with **GTK4 + Go** (~8 MB single binary, no Electron or browser overhead) for playing the official **Arknights EN PC Client** on Linux (**Arch Linux, CachyOS, Fedora, Bazzite, Ubuntu, Debian, and SteamOS**). It speaks directly to Yostar's official launcher API to download, verify, update, and launch Arknights via **Proton, UMU, Wine, and DXVK** on **Hyprland, KDE Plasma, GNOME, Sway, and X11**.
+**Archknights** is a lightweight, native **Arknights Linux** desktop client (**Launcher Arknights Arch** / **Arknights Arch Linux**) built with **GTK4 + Go** (~8 MB single binary, no Electron or browser overhead) for playing the official **Arknights EN PC Client** on Linux (**Arch Linux, CachyOS, Fedora, Bazzite, Ubuntu, Debian, and SteamOS**). It speaks directly to Yostar's official launcher API to download, verify, update, and launch Arknights via **Proton, UMU, Wine, and DXVK** on **Hyprland, KDE Plasma, GNOME, Sway, and X11**.
 
 > **Unofficial Community Project:** Archknights is an independent open-source project and is **not** affiliated with, endorsed by, or supported by Hypergryph or Yostar.
 
@@ -92,18 +92,22 @@ Unpacked the official Windows launcher protocol, built the Go downloader and GTK
 
 ![Phase 1: Early lobby boot on AMD Radeon 780M RADV](docs/images/phase1-early-lobby-radv.jpg)
 
-### Phase 2 — Taming the In-Game News Popup on Hyprland
-Arknights opens in-game News as a separate CefViewWing/Unity `Form` window. On tiling/fullscreen Wayland compositors, it repeatedly opened blurred behind the game, stalled at low FPS, rendered with black letterboxing, or got tiled 50/50 side-by-side until we implemented the Hyprland Lua/classic overlay watcher and fixed `hl.dsp.window.float` (`action = 'enable'` instead of `'set'`).
+### Phase 2 — In-Game News Popup Development (Hyprland)
+Arknights opens in-game News as a separate CefViewWing/Unity `Form` window. On tiling/fullscreen Wayland compositors, it went through several bugs — hidden behind blur, stalling on fullscreen transitions, rendering cropped/tiled at 10 FPS, and getting toggled into a 50/50 split — before we fixed `hl.dsp.window.float` (`action = 'enable'` instead of `'set'`) and implemented the adaptive Lua/classic overlay watcher.
 
-| News hidden behind blurred game | Early black-bordered News popup |
+| News hidden behind blurred game | Early floating popup (frame-time spikes) |
 |---|---|
 | ![News behind blur](docs/images/phase2-news-behind-blur.jpg) | ![Early News popup](docs/images/phase2-news-popup-early.jpg) |
 
-| Fullscreen transition stall | News tiled side-by-side bug |
+| Fullscreen transition stall | News tiled & cropped at 10 FPS (FIFO) |
 |---|---|
-| ![Fullscreen stall](docs/images/phase2-news-fullscreen-stall.jpg) | ![News tiled bug](docs/images/phase2-news-tiled-bug.jpg) |
+| ![Fullscreen stall](docs/images/phase2-news-fullscreen-stall.jpg) | ![News tiled cropped](docs/images/phase2-news-tiled-cropped.jpg) |
 
-### Phase 3 — Error Code 400 & Windowed Split Debugging
+| News tiled 50/50 split bug (`action='set'`) | Fixed: clean floating News popup (61 FPS / 16.3 ms) |
+|---|---|
+| ![News tiled 50/50 bug](docs/images/phase2-news-tiled-5050.jpg) | ![Fixed News popup](docs/images/phase2-news-fixed-popup.jpg) |
+
+### Phase 3 — Error Code 400 & Viewport Split Debugging
 Tracked down intermittent **"Verification system service failed (Error code: 400)"** to corrupted 256-byte `.gryph` signature files and dual-stack IPv4/IPv6 mismatches — permanently solved with mandatory CRC64 checking on `.gryph`/`.dll`/`.exe` files plus IPv4-first DNS preference in `libak_net_guard.so`. Also resolved half-screen rendering artifacts during window mode transitions.
 
 | Error code 400 investigation | Half-screen viewport artifact |
@@ -113,18 +117,22 @@ Tracked down intermittent **"Verification system service failed (Error code: 400
 ### Phase 4 — Polished GTK4 UI, Live News Sync & Clean Updates
 Refined the launcher UI with synced official banners and News tabs, tray integration, 5-language picker, clean in-game updates without post-update crashes, and an adaptive cross-GPU/cross-distro preset.
 
-| Archknights GTK4 launcher paired with in-game News | Clean in-game update screen |
+| Archknights GTK4 launcher paired with in-game News | Clean in-game update boot (60 FPS) |
 |---|---|
 | ![Launcher UI and News](docs/images/phase4-launcher-ui-and-news.jpg) | ![In-game update clean](docs/images/phase4-ingame-update-clean.jpg) |
 
-### Phase 5 — Stable 60 FPS & High-FPS Combat Benchmarks
-After removing forced VSync, tuning `DXVK_GPLASYNCCACHE=1`, `dxvk.enableGraphicsPipelineLibrary=True`, `dxgi.maxFrameLatency=2`, `dxgi.maxFrameRate=120`, and `PROTON_NO_XIM=1`, combat and auto-deploy stabilized smoothly on the AMD Radeon 780M iGPU (both at 60 FPS V-Sync/menu pacing and uncapped up to 120–140 FPS before the ceiling cap).
+### Phase 5 — Stable 60 FPS & 120 FPS Combat Benchmarks
+After removing forced VSync, tuning `DXVK_GPLASYNCCACHE=1`, `dxvk.enableGraphicsPipelineLibrary=True`, `dxgi.maxFrameLatency=2`, `dxgi.maxFrameRate=120`, and `PROTON_NO_XIM=1`, combat and auto-deploy stabilized cleanly on the AMD Radeon 780M iGPU.
 
-| Stable 60 FPS combat (16.7 ms) | Auto-deploy combat (65 FPS DXVK / 116 AVG) |
+| In-game settings (High, 120 FPS, AA On, V-Sync Off) | Final tuned Auto-Deploy 5× (121 FPS / 8.3 ms, flat frame-time) |
+|---|---|
+| ![In-game settings](docs/images/phase5-ingame-settings.jpg) | ![Final 120 FPS combat](docs/images/phase5-combat-120fps-final.jpg) |
+
+| Stable 60 FPS combat (16.7 ms) | Auto-Deploy 3× combat (65 FPS DXVK / 116 AVG) |
 |---|---|
 | ![Stable 60 FPS combat](docs/images/phase5-combat-60fps-stable.jpg) | ![Auto-deploy combat](docs/images/phase5-combat-autodeploy.jpg) |
 
-| High-FPS stage benchmark (133 FPS) | Heavy combat benchmark (140 FPS) |
+| High-FPS uncapped test (133 FPS / 1% 104 FPS) | Peak uncapped stage test (140 FPS / 7.1 ms) |
 |---|---|
 | ![133 FPS stage benchmark](docs/images/phase5-combat-133fps.jpg) | ![140 FPS combat benchmark](docs/images/phase5-combat-140fps.jpg) |
 
@@ -132,7 +140,31 @@ After removing forced VSync, tuning `DXVK_GPLASYNCCACHE=1`, `dxvk.enableGraphics
 
 ## Installation
 
-### Option 1: Prebuilt Linux Release (Recommended)
+### Option 1: Quick 1-Line Bash Installer (All Linux Distros — Recommended)
+Downloads the latest release, verifies `SHA256SUMS.txt`, and installs the desktop shortcut & `archknights` command into `~/.local/bin` (no `sudo` required):
+
+```bash
+# Stable (recommended)
+curl -fsSL https://raw.githubusercontent.com/Reeinold/Archknights/main/scripts/install.sh | bash
+
+# Experimental (opt-in pre-releases)
+curl -fsSL https://raw.githubusercontent.com/Reeinold/Archknights/main/scripts/install.sh | bash -s -- --experimental
+```
+
+### Option 2: Arch Linux / CachyOS via AUR (`yay`)
+AUR packaging files are included under [`aur/archknights-bin`](aur/archknights-bin) and [`aur/archknights`](aur/archknights):
+
+```bash
+# Once published to AUR by the maintainer:
+yay -S archknights-bin
+
+# Or build & install locally right now from this repo:
+git clone https://github.com/Reeinold/Archknights.git
+cd Archknights/aur/archknights-bin
+makepkg -si
+```
+
+### Option 3: Manual Prebuilt Linux Release
 1. Download the latest `Archknights-v*-linux-x86_64.tar.gz` from [GitHub Releases](https://github.com/Reeinold/Archknights/releases).
 2. Extract and install the desktop entry + icon:
    ```bash
@@ -142,7 +174,7 @@ After removing forced VSync, tuning `DXVK_GPLASYNCCACHE=1`, `dxvk.enableGraphics
    ```
 3. Launch **Archknights** from your application menu (or run `~/.local/bin/arknights-linux-launcher`).
 
-### Option 2: Build from Source
+### Option 4: Build from Source
 Prerequisites: **Go 1.22+**, **GCC**, **pkg-config**, and **GTK4 development headers**.
 
 ```bash
