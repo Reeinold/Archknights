@@ -23,6 +23,7 @@ package() {
   install -Dm755 "${srcdir}/arknights-linux-launcher" "${pkgdir}/usr/bin/arknights-linux-launcher"
   ln -s arknights-linux-launcher "${pkgdir}/usr/bin/archknights"
   install -Dm644 "${srcdir}/assets/icon.png" "${pkgdir}/usr/share/icons/hicolor/256x256/apps/com.community.arknights.linuxlauncher.png"
+  install -Dm644 "${srcdir}/assets/icon.png" "${pkgdir}/usr/share/pixmaps/com.community.arknights.linuxlauncher.png"
   install -Dm644 "${srcdir}/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
   install -Dm644 /dev/stdin "${pkgdir}/usr/share/applications/archknights.desktop" <<'EOF'
 [Desktop Entry]

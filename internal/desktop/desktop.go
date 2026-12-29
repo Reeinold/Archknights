@@ -56,6 +56,9 @@ type Controller struct {
 	bannerIdx         int
 	newsCatIdx        int
 	consoleTab        int
+	lastConsoleTab    int
+	lastConsoleRunSeq uint64
+	lastConsoleText   string
 	stopCh            chan struct{}
 	lastNotifiedUpdAt int64
 	lastNotifiedTag   string
@@ -68,17 +71,65 @@ type Controller struct {
 
 var activeCtrl *Controller
 
+func userDataHomeDir() string {
+	if v := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); v != "" {
+		return v
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".local", "share")
+}
+
+const appIconName = "com.community.arknights.linuxlauncher"
+
+func userIconFilePath() string {
+	dataHome := userDataHomeDir()
+	if dataHome == "" {
+		return ""
+	}
+	return filepath.Join(dataHome, "icons", "hicolor", "256x256", "apps", appIconName+".png")
+}
+
+func userTrayIconThemeDir() string {
+	dataHome := userDataHomeDir()
+	if dataHome == "" {
+		return ""
+	}
+	return filepath.Join(dataHome, "arknights-linux-launcher", "tray-icons")
+}
+
 func ensureUserIconInstalled() {
 	if len(assets.IconPNG) == 0 {
 		return
 	}
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
+	dataHome := userDataHomeDir()
+	if dataHome == "" {
 		return
 	}
-	iconDir := filepath.Join(home, ".local", "share", "icons", "hicolor", "256x256", "apps")
-	if os.MkdirAll(iconDir, 0o755) == nil {
-		_ = os.WriteFile(filepath.Join(iconDir, "com.community.arknights.linuxlauncher.png"), assets.IconPNG, 0o644)
+	iconFile := appIconName + ".png"
+	trayThemeDir := userTrayIconThemeDir()
+	targets := []string{
+		filepath.Join(dataHome, "icons", "hicolor", "256x256", "apps"),
+		filepath.Join(dataHome, "pixmaps"),
+		trayThemeDir,
+		filepath.Join(trayThemeDir, "hicolor", "256x256", "apps"),
+	}
+	for _, dir := range targets {
+		if dir == "" {
+			continue
+		}
+		if os.MkdirAll(dir, 0o755) == nil {
+			_ = os.WriteFile(filepath.Join(dir, iconFile), assets.IconPNG, 0o644)
+		}
+	}
+	if trayThemeDir != "" {
+		indexDir := filepath.Join(trayThemeDir, "hicolor")
+		if os.MkdirAll(indexDir, 0o755) == nil {
+			indexContent := "[Icon Theme]\nName=hicolor\nDirectories=256x256/apps\n\n[256x256/apps]\nSize=256\nType=Threshold\n"
+			_ = os.WriteFile(filepath.Join(indexDir, "index.theme"), []byte(indexContent), 0o644)
+		}
 	}
 }
 
@@ -146,6 +197,7 @@ func Run(settings config.LauncherSettings, client *yostar.Client, dlMgr *downloa
 		dlStatus:        dlMgr.Status(),
 		bannerCache:     map[string][]byte{},
 		bannerLoadedURL: map[int]string{},
+		lastConsoleTab:  -1,
 		stopCh:          make(chan struct{}),
 		startExePath:    startPath,
 		startExeModNano: startMod,
@@ -390,7 +442,13 @@ func sendDesktopNotification(title, body string) {
 	if err != nil {
 		return
 	}
-	_ = exec.Command(bin, "-a", "Archknights", "-i", "com.community.arknights.linuxlauncher", title, body).Start()
+	iconArg := "com.community.arknights.linuxlauncher"
+	if p := userIconFilePath(); p != "" {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			iconArg = p
+		}
+	}
+	_ = exec.Command(bin, "-a", "Archknights", "-i", iconArg, title, body).Start()
 }
 
 func (c *Controller) showNotice(msg, actionLabel string) {
@@ -466,13 +524,13 @@ func (c *Controller) startBackgroundLoops() {
 			case <-c.stopCh:
 				return
 			case <-ticker.C:
-				running := c.runMgr.State().Running
+				running := c.runMgr.IsRunning()
 				if running != wasRunning {
 					wasRunning = running
 					c.pushSnapshot()
 				}
 				if C.gtk_ui_is_console_open() != 0 {
-					c.pushConsoleLogs()
+					c.pushConsoleLogs(false)
 				}
 			}
 		}
@@ -487,7 +545,7 @@ func (c *Controller) startBackgroundLoops() {
 			case <-c.stopCh:
 				return
 			case <-ticker.C:
-				if c.runMgr.State().Running || C.gtk_ui_is_window_visible() == 0 {
+				if c.runMgr.IsRunning() || C.gtk_ui_is_window_visible() == 0 {
 					continue
 				}
 				c.mu.Lock()
@@ -500,7 +558,7 @@ func (c *Controller) startBackgroundLoops() {
 		}
 	}()
 
-	// Periodically check for local in-place binary replacement (zero network cost)
+	// Periodically check for local in-place binary replacement (zero network cost; paused while game is running)
 	go func() {
 		ticker := time.NewTicker(10 * time.Second)
 		defer ticker.Stop()
@@ -509,18 +567,23 @@ func (c *Controller) startBackgroundLoops() {
 			case <-c.stopCh:
 				return
 			case <-ticker.C:
+				if c.runMgr.IsRunning() {
+					continue
+				}
 				c.checkClientUpdate()
 			}
 		}
 	}()
 
-	// Check GitHub Releases (Stable vs Experimental channel) on startup and every 30 minutes
+	// Check GitHub Releases (Stable vs Experimental channel) on startup and every 30 minutes (paused while game is running)
 	go func() {
 		select {
 		case <-c.stopCh:
 			return
 		case <-time.After(3 * time.Second):
-			c.checkRemoteClientUpdate(false)
+			if !c.runMgr.IsRunning() {
+				c.checkRemoteClientUpdate(false)
+			}
 		}
 		ticker := time.NewTicker(30 * time.Minute)
 		defer ticker.Stop()
@@ -529,6 +592,9 @@ func (c *Controller) startBackgroundLoops() {
 			case <-c.stopCh:
 				return
 			case <-ticker.C:
+				if c.runMgr.IsRunning() {
+					continue
+				}
 				c.checkRemoteClientUpdate(false)
 			}
 		}
@@ -543,7 +609,7 @@ func (c *Controller) startBackgroundLoops() {
 			case <-c.stopCh:
 				return
 			case <-ticker.C:
-				if c.runMgr.State().Running {
+				if c.runMgr.IsRunning() {
 					continue
 				}
 				c.refreshAll()
@@ -654,7 +720,7 @@ func (c *Controller) fetchImageBytes(imgURL string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.client.HTTPClient.Do(req)
+	resp, err := c.client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -741,7 +807,7 @@ func (c *Controller) pushSnapshot() {
 	c.mu.Unlock()
 
 	caps := runner.DetectCapabilities()
-	runState := c.runMgr.State()
+	isRunning := c.runMgr.IsRunning()
 	disk := config.GetDiskSpace(settings.GameDir)
 
 	serverPill := lp.ServerConnected
@@ -799,7 +865,7 @@ func (c *Controller) pushSnapshot() {
 	var primaryLabel string
 
 	switch {
-	case runState.Running:
+	case isRunning:
 		primaryRunning = 1
 		primaryLabel = lp.StopGameCTA
 	case busy:
@@ -870,7 +936,7 @@ func (c *Controller) pushSnapshot() {
 	trayRun := lp.TrayRun
 	trayShow := lp.TrayShow
 	trayQuit := lp.TrayQuit
-	if runState.Running {
+	if isRunning {
 		trayRun = lp.TrayStop
 	}
 	cTrayRun := C.CString(trayRun)
@@ -982,13 +1048,21 @@ func (c *Controller) pushSocials() {
 	C.gtk_ui_set_social_json(cEnc)
 }
 
-func (c *Controller) pushConsoleLogs() {
+func (c *Controller) pushConsoleLogs(force bool) {
 	c.mu.Lock()
 	tab := c.consoleTab
+	lastTab := c.lastConsoleTab
+	lastSeq := c.lastConsoleRunSeq
+	lastTxt := c.lastConsoleText
 	c.mu.Unlock()
 
 	var lines []string
+	var runSeq uint64
 	if tab == 1 {
+		runSeq = c.runMgr.LogSeq()
+		if !force && lastTab == 1 && lastSeq == runSeq {
+			return
+		}
 		lines = c.runMgr.State().Logs
 	} else {
 		lines = c.dlMgr.Logs()
@@ -997,6 +1071,22 @@ func (c *Controller) pushConsoleLogs() {
 	if len(lines) > 0 {
 		text = strings.Join(lines, "\n")
 	}
+	if !force && lastTab == tab && lastTxt == text {
+		if tab == 1 {
+			c.mu.Lock()
+			c.lastConsoleRunSeq = runSeq
+			c.mu.Unlock()
+		}
+		return
+	}
+	c.mu.Lock()
+	c.lastConsoleTab = tab
+	if tab == 1 {
+		c.lastConsoleRunSeq = runSeq
+	}
+	c.lastConsoleText = text
+	c.mu.Unlock()
+
 	cTxt := C.CString(text)
 	defer C.free(unsafe.Pointer(cTxt))
 	C.gtk_ui_set_console_text(cTxt)
@@ -1014,12 +1104,12 @@ func (c *Controller) startDownloadOrRepair(repair bool) {
 
 	gameCfg, err := c.client.GetGameConfig(ctx)
 	if err != nil {
-		c.setError("Gagal mengambil konfigurasi game Yostar: " + err.Error())
+		c.setError("Failed to fetch Yostar game config: " + err.Error())
 		return
 	}
 	cdnCfg, err := c.client.GetCDNConfig(ctx)
 	if err != nil {
-		c.setError("Gagal mengambil CDN download Yostar: " + err.Error())
+		c.setError("Failed to fetch Yostar CDN config: " + err.Error())
 		return
 	}
 	if err := c.dlMgr.Start(downloader.StartOptions{
@@ -1111,6 +1201,8 @@ func goOnAppReady() {
 	}
 	if len(assets.ClientIconPNG) > 0 {
 		C.gtk_ui_set_client_icon_bytes((*C.uchar)(unsafe.Pointer(&assets.ClientIconPNG[0])), C.int(len(assets.ClientIconPNG)))
+	} else if len(assets.IconPNG) > 0 {
+		C.gtk_ui_set_client_icon_bytes((*C.uchar)(unsafe.Pointer(&assets.IconPNG[0])), C.int(len(assets.IconPNG)))
 	}
 	a24, _, _ := decodeIconToARGB(assets.IconPNG, 24)
 	a32, _, _ := decodeIconToARGB(assets.IconPNG, 32)
@@ -1125,7 +1217,19 @@ func goOnAppReady() {
 	if len(a64) == 64*64*4 {
 		p64 = (*C.uchar)(unsafe.Pointer(&a64[0]))
 	}
-	C.gtk_ui_init_tray(p24, p32, p64)
+	iconName := ""
+	iconThemeDir := ""
+	if d := userTrayIconThemeDir(); d != "" {
+		if st, err := os.Stat(filepath.Join(d, appIconName+".png")); err == nil && !st.IsDir() {
+			iconName = appIconName
+			iconThemeDir = d
+		}
+	}
+	cIconName := C.CString(iconName)
+	cIconTheme := C.CString(iconThemeDir)
+	defer C.free(unsafe.Pointer(cIconName))
+	defer C.free(unsafe.Pointer(cIconTheme))
+	C.gtk_ui_init_tray(cIconName, cIconTheme, p24, p32, p64)
 	activeCtrl.pushLangLabels()
 	activeCtrl.mu.Lock()
 	targetCh := updater.NormalizeChannel(activeCtrl.settings.UpdateChannel)
@@ -1164,7 +1268,7 @@ func goOnTrayRun() {
 		return
 	}
 	go func() {
-		if c.runMgr.State().Running {
+		if c.runMgr.IsRunning() {
 			if err := c.runMgr.Stop(); err != nil {
 				c.setError(err.Error())
 			}
@@ -1207,7 +1311,7 @@ func goOnPrimaryClick() {
 		return
 	}
 	go func() {
-		if c.runMgr.State().Running {
+		if c.runMgr.IsRunning() {
 			if err := c.runMgr.Stop(); err != nil {
 				c.setError(err.Error())
 			}
@@ -1304,7 +1408,7 @@ func goOnUninstallConfirm() {
 		return
 	}
 	go func() {
-		if c.runMgr.State().Running {
+		if c.runMgr.IsRunning() {
 			c.setError(c.lang().StopBeforeUninst)
 			return
 		}
@@ -1616,7 +1720,7 @@ func goOnOpenConsole(tab C.int) {
 	c.mu.Lock()
 	c.consoleTab = int(tab)
 	c.mu.Unlock()
-	c.pushConsoleLogs()
+	c.pushConsoleLogs(true)
 }
 
 //export goOnOpenURL
@@ -1658,7 +1762,7 @@ func goOnWindowShown() {
 	c.mu.Lock()
 	last := c.lastRefreshAt
 	c.mu.Unlock()
-	if !c.runMgr.State().Running && time.Since(last) >= 5*time.Minute {
+	if !c.runMgr.IsRunning() && time.Since(last) >= 5*time.Minute {
 		go c.refreshAll()
 	}
 }

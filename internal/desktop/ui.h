@@ -138,7 +138,7 @@ extern void goOnWindowShown(void);
 int gtk_ui_run(const char *app_title);
 
 // Thread-safe UI update dispatchers
-void gtk_ui_init_tray(const unsigned char *argb24, const unsigned char *argb32, const unsigned char *argb64);
+void gtk_ui_init_tray(const char *icon_name, const char *icon_theme_path, const unsigned char *argb24, const unsigned char *argb32, const unsigned char *argb64);
 void gtk_ui_update_tray_labels(const char *run_label, const char *show_label, const char *quit_label);
 void gtk_ui_show_window(void);
 void gtk_ui_quit(void);

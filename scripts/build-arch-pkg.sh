@@ -29,11 +29,13 @@ mkdir -p \
   "${STAGE}/usr/bin" \
   "${STAGE}/usr/share/applications" \
   "${STAGE}/usr/share/icons/hicolor/256x256/apps" \
+  "${STAGE}/usr/share/pixmaps" \
   "${STAGE}/usr/share/licenses/${PKGNAME}"
 
 install -m 755 "$BIN_PATH" "${STAGE}/usr/bin/arknights-linux-launcher"
 ln -s arknights-linux-launcher "${STAGE}/usr/bin/archknights"
 install -m 644 "${SCRIPT_DIR}/assets/icon.png" "${STAGE}/usr/share/icons/hicolor/256x256/apps/com.community.arknights.linuxlauncher.png"
+install -m 644 "${SCRIPT_DIR}/assets/icon.png" "${STAGE}/usr/share/pixmaps/com.community.arknights.linuxlauncher.png"
 install -m 644 "${SCRIPT_DIR}/LICENSE" "${STAGE}/usr/share/licenses/${PKGNAME}/LICENSE"
 
 cat > "${STAGE}/usr/share/applications/archknights.desktop" <<'EOF'

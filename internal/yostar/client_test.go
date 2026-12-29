@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 )
 
@@ -76,4 +77,37 @@ func TestClientEndpoints(t *testing.T) {
 	if cfg.GameLatestVersion != "2.5.0" || cfg.GameStartExeName != "Arknights.exe" {
 		t.Fatalf("unexpected game config: %+v", cfg)
 	}
+}
+
+func TestClientConcurrentSetProxyAndDo(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"code": 200,
+			"data": map[string]any{"launcher_background_img": ""},
+		})
+	}))
+	defer srv.Close()
+
+	c := NewClient()
+	c.BaseURL = srv.URL
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 40; i++ {
+			c.SetProxy("")
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 40; i++ {
+			if _, err := c.GetBaseConfig(context.Background()); err != nil {
+				t.Errorf("GetBaseConfig failed: %v", err)
+				return
+			}
+			_ = c.Transport()
+		}
+	}()
+	wg.Wait()
 }

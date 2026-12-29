@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -445,6 +446,16 @@ func DownloadAndInstall(ctx context.Context, rel *ReleaseInfo, targetExePath, pr
 	if targetExePath == "" {
 		return errors.New("empty target executable path")
 	}
+
+	// Pre-flight write check before downloading up to 100 MB so system-managed
+	// installs (e.g. /usr/bin via pacman -U) fail fast with an actionable hint.
+	probe, err := os.CreateTemp(filepath.Dir(targetExePath), ".archknights-update-probe-*")
+	if err != nil {
+		return fmt.Errorf("cannot self-update %s (directory not writable — if installed via pacman/package manager, update with pacman -U): %w", targetExePath, err)
+	}
+	probeName := probe.Name()
+	_ = probe.Close()
+	_ = os.Remove(probeName)
 
 	client := makeHTTPClient(proxyURL)
 	client.Timeout = 2 * time.Minute

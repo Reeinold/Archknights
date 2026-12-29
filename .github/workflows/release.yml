@@ -39,7 +39,7 @@ jobs:
         run: |
           TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
           VERSION="${TAG#v}"
-          if echo "$VERSION" | grep -qE '-(exp|rc|beta|alpha)'; then
+          if echo "$VERSION" | grep -qE -- '-(exp|rc|beta|alpha)'; then
             CHANNEL="experimental"
             PRERELEASE="true"
           else

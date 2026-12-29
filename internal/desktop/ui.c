@@ -37,6 +37,7 @@ typedef struct {
     GtkWidget *banner_pic_b;
     int banner_active_slot;
     GdkTexture *banner_cache[16];
+    gint banner_cached[16];
     GtkWidget *banner_placeholder;
     GtkWidget *banner_counter_lbl;
     char *banner_jump_url;
@@ -80,12 +81,14 @@ typedef struct {
     // Console, Settings & Language Picker windows
     GtkWidget *console_win;
     GtkWidget *console_view;
+    gint console_open;
     int console_tab;
     GtkWidget *settings_win;
     GtkWidget *lang_picker_win;
     int lang_picker_chosen;
     int quitting;
     int app_held;
+    gint window_visible;
 } AppWidgets;
 
 typedef struct {
@@ -628,7 +631,7 @@ static void on_save_log_clicked(GtkButton *b, gpointer u) {
     g_object_unref(fd);
 }
 
-static gboolean on_console_close(GtkWindow *w, gpointer u) { (void)w; (void)u; G.console_win = NULL; G.console_view = NULL; return FALSE; }
+static gboolean on_console_close(GtkWindow *w, gpointer u) { (void)w; (void)u; G.console_win = NULL; G.console_view = NULL; g_atomic_int_set(&G.console_open, 0); return FALSE; }
 
 static void on_console_clicked(GtkButton *b, gpointer u) {
     (void)b; (void)u;
@@ -693,6 +696,7 @@ static void on_console_clicked(GtkButton *b, gpointer u) {
     gtk_window_set_child(GTK_WINDOW(win), vb);
     G.console_win = win;
     G.console_view = tv;
+    g_atomic_int_set(&G.console_open, 1);
     gtk_window_present(GTK_WINDOW(win));
     goOnOpenConsole(G.console_tab);
 }
@@ -701,8 +705,10 @@ static gboolean on_main_window_close_request(GtkWindow *w, gpointer u) {
     (void)w; (void)u;
     if (!G.quitting && tray_is_active()) {
         gtk_widget_set_visible(G.window, FALSE);
+        g_atomic_int_set(&G.window_visible, 0);
         return TRUE; // Minimize to Waybar tray instead of shutting down
     }
+    g_atomic_int_set(&G.window_visible, 0);
     if (G.app_held && G.app) {
         G.app_held = 0;
         g_application_release(G_APPLICATION(G.app));
@@ -715,8 +721,10 @@ static void on_tray_action(int action_id) {
         if (G.window) {
             if (gtk_widget_get_visible(G.window)) {
                 gtk_widget_set_visible(G.window, FALSE);
+                g_atomic_int_set(&G.window_visible, 0);
             } else {
                 gtk_widget_set_visible(G.window, TRUE);
+                g_atomic_int_set(&G.window_visible, 1);
                 gtk_window_present(GTK_WINDOW(G.window));
                 goOnWindowShown();
             }
@@ -724,6 +732,7 @@ static void on_tray_action(int action_id) {
     } else if (action_id == TRAY_ACTION_SHOW) {
         if (G.window) {
             gtk_widget_set_visible(G.window, TRUE);
+            g_atomic_int_set(&G.window_visible, 1);
             gtk_window_present(GTK_WINDOW(G.window));
             goOnWindowShown();
         }
@@ -740,6 +749,7 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
 
     if (G.window) {
         gtk_widget_set_visible(G.window, TRUE);
+        g_atomic_int_set(&G.window_visible, 1);
         gtk_window_present(GTK_WINDOW(G.window));
         return;
     }
@@ -1128,6 +1138,7 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     gtk_stack_set_visible_child_name(GTK_STACK(G.action_stack), "launch");
 
     gtk_window_present(GTK_WINDOW(win));
+    g_atomic_int_set(&G.window_visible, 1);
     goOnAppReady();
 }
 
@@ -1137,7 +1148,10 @@ int gtk_ui_run(const char *app_title) {
     g_signal_connect(app, "activate", G_CALLBACK(on_activate), (gpointer)app_title);
     int status = g_application_run(G_APPLICATION(app), 0, NULL);
     tray_shutdown();
+    g_atomic_int_set(&G.window_visible, 0);
+    g_atomic_int_set(&G.console_open, 0);
     for (int i = 0; i < 16; i++) {
+        g_atomic_int_set(&G.banner_cached[i], 0);
         if (G.banner_cache[i]) {
             g_object_unref(G.banner_cache[i]);
             G.banner_cache[i] = NULL;
@@ -1156,6 +1170,8 @@ static void on_tray_log(const char *msg) {
 }
 
 typedef struct {
+    char *icon_name;
+    char *icon_theme_path;
     unsigned char *argb24;
     unsigned char *argb32;
     unsigned char *argb64;
@@ -1163,7 +1179,9 @@ typedef struct {
 
 static gboolean init_tray_idle(gpointer data) {
     TrayInitPayload *p = (TrayInitPayload *)data;
-    tray_init(p->argb24, p->argb32, p->argb64, on_tray_action, on_tray_log);
+    tray_init(p->icon_name, p->icon_theme_path, p->argb24, p->argb32, p->argb64, on_tray_action, on_tray_log);
+    g_free(p->icon_name);
+    g_free(p->icon_theme_path);
     g_free(p->argb24);
     g_free(p->argb32);
     g_free(p->argb64);
@@ -1171,8 +1189,10 @@ static gboolean init_tray_idle(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 
-void gtk_ui_init_tray(const unsigned char *argb24, const unsigned char *argb32, const unsigned char *argb64) {
+void gtk_ui_init_tray(const char *icon_name, const char *icon_theme_path, const unsigned char *argb24, const unsigned char *argb32, const unsigned char *argb64) {
     TrayInitPayload *p = g_new0(TrayInitPayload, 1);
+    p->icon_name = (icon_name && icon_name[0]) ? dup_str(icon_name) : NULL;
+    p->icon_theme_path = (icon_theme_path && icon_theme_path[0]) ? dup_str(icon_theme_path) : NULL;
     if (argb24) p->argb24 = g_memdup2(argb24, 24 * 24 * 4);
     if (argb32) p->argb32 = g_memdup2(argb32, 32 * 32 * 4);
     if (argb64) p->argb64 = g_memdup2(argb64, 64 * 64 * 4);
@@ -1187,6 +1207,7 @@ static gboolean show_window_idle(gpointer data) {
     (void)data;
     if (G.window) {
         gtk_widget_set_visible(G.window, TRUE);
+        g_atomic_int_set(&G.window_visible, 1);
         gtk_window_present(GTK_WINDOW(G.window));
         goOnWindowShown();
     }
@@ -1200,6 +1221,8 @@ void gtk_ui_show_window(void) {
 static gboolean quit_app_idle(gpointer data) {
     (void)data;
     G.quitting = 1;
+    g_atomic_int_set(&G.window_visible, 0);
+    g_atomic_int_set(&G.console_open, 0);
     if (G.console_win) gtk_window_close(GTK_WINDOW(G.console_win));
     if (G.settings_win) gtk_window_close(GTK_WINDOW(G.settings_win));
     if (G.window) gtk_window_destroy(GTK_WINDOW(G.window));
@@ -1219,7 +1242,7 @@ void gtk_ui_quit(void) {
 }
 
 int gtk_ui_is_window_visible(void) {
-    return (G.window && gtk_widget_get_visible(G.window)) ? 1 : 0;
+    return g_atomic_int_get(&G.window_visible) ? 1 : 0;
 }
 
 // === THREAD-SAFE UI UPDATES ===
@@ -1450,6 +1473,7 @@ static gboolean apply_img_idle(gpointer data) {
                     if (p->banner_idx >= 0 && p->banner_idx < 16) {
                         if (G.banner_cache[p->banner_idx]) g_object_unref(G.banner_cache[p->banner_idx]);
                         G.banner_cache[p->banner_idx] = tex; // keep cached reference (no re-decode!)
+                        g_atomic_int_set(&G.banner_cached[p->banner_idx], 1);
                         present_banner_texture(tex, p->jump_url, p->counter_text, p->direction);
                     } else {
                         present_banner_texture(tex, p->jump_url, p->counter_text, p->direction);
@@ -1500,7 +1524,7 @@ void gtk_ui_set_banner_bytes(int idx, const unsigned char *data, int len, const 
 }
 
 int gtk_ui_show_cached_banner(int idx, const char *jump_url, const char *counter_text, int direction) {
-    if (idx < 0 || idx >= 16 || !G.banner_cache[idx]) return 0;
+    if (idx < 0 || idx >= 16 || !g_atomic_int_get(&G.banner_cached[idx])) return 0;
     ImgPayload *p = g_new0(ImgPayload, 1);
     p->bytes = NULL;
     p->len = 0;
@@ -1516,6 +1540,7 @@ int gtk_ui_show_cached_banner(int idx, const char *jump_url, const char *counter
 static gboolean clear_banner_cache_idle(gpointer data) {
     (void)data;
     for (int i = 0; i < 16; i++) {
+        g_atomic_int_set(&G.banner_cached[i], 0);
         if (G.banner_cache[i]) {
             g_object_unref(G.banner_cache[i]);
             G.banner_cache[i] = NULL;
@@ -1529,7 +1554,7 @@ void gtk_ui_clear_banner_cache(void) {
 }
 
 int gtk_ui_is_console_open(void) {
-    return G.console_view != NULL ? 1 : 0;
+    return g_atomic_int_get(&G.console_open) ? 1 : 0;
 }
 
 static gboolean apply_news_idle(gpointer data) {

@@ -16,13 +16,13 @@ REPO="${ARCHKNIGHTS_REPO:-Reeinold/Archknights}"
 
 case "$CHANNEL" in
   stable)
-    if echo "$VERSION" | grep -qE '-(exp|rc|beta|alpha)'; then
+    if echo "$VERSION" | grep -qE -- '-(exp|rc|beta|alpha)'; then
       echo "Error: stable release version must NOT contain -exp/-rc/-beta/-alpha: $VERSION"
       exit 1
     fi
     ;;
   experimental)
-    if ! echo "$VERSION" | grep -qE '-(exp|rc|beta|alpha)'; then
+    if ! echo "$VERSION" | grep -qE -- '-(exp|rc|beta|alpha)'; then
       echo "Error: experimental release version must contain -exp, -rc, -beta, or -alpha (e.g. 1.1.0-exp.1): $VERSION"
       exit 1
     fi

@@ -76,6 +76,15 @@ body {
   gap: 14px;
 }
 
+.brand-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid rgba(0, 184, 240, 0.55);
+  box-shadow: 0 0 16px var(--cyan-glow);
+}
+
 .rhodes-diamond {
   width: 42px;
   height: 42px;

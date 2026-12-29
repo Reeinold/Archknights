@@ -15,6 +15,7 @@ import (
 )
 
 func TestDownloadAndRepairFlow(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	fileAData := []byte("Arknights binary payload v1.0")
 	fileBData := []byte("Asset bundle data 123456789")
 	hashA := hashutil.CRC64Bytes(fileAData)
@@ -126,6 +127,7 @@ func TestDownloadAndRepairFlow(t *testing.T) {
 }
 
 func TestPauseDoesNotFinalizeAndResumesCleanly(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	fileData := []byte("Arknights large chunk payload 1234567890")
 	fileHash := hashutil.CRC64Bytes(fileData)
 
@@ -274,5 +276,35 @@ func TestDeduplicateAndDiffDoubleSlashManifests(t *testing.T) {
 	needDL2, needDel2 := diffManifests(oldList[:1], sameNew)
 	if len(needDL2) != 0 || len(needDel2) != 0 {
 		t.Fatalf("expected 0 diff when only slash prefix changed, got dl=%+v del=%+v", needDL2, needDel2)
+	}
+}
+
+func TestUninstallGameCleansEmptyDirs(t *testing.T) {
+	gameDir := t.TempDir()
+	nested := filepath.Join(gameDir, "Arknights_Data", "StreamingAssets")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nested, "bundle.ab"), []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.WriteLocalManifest(filepath.Join(gameDir, config.ManifestFileName), "Arknights_EN", "2.5.0", "test", []yostar.ManifestFileItem{
+		{Path: "/Arknights_Data/StreamingAssets/bundle.ab", Size: 4, Hash: "0"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	removed, err := UninstallGame(gameDir)
+	if err != nil {
+		t.Fatalf("UninstallGame failed: %v", err)
+	}
+	if removed != 1 {
+		t.Fatalf("removed = %d, want 1", removed)
+	}
+	if _, err := os.Stat(filepath.Join(gameDir, "Arknights_Data")); !os.IsNotExist(err) {
+		t.Fatalf("expected empty Arknights_Data directory to be pruned, stat err=%v", err)
+	}
+	if _, err := os.Stat(gameDir); err != nil {
+		t.Fatalf("root gameDir itself should still exist: %v", err)
 	}
 }

@@ -8,7 +8,9 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -85,7 +87,45 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/runner/state", s.handleRunnerState)
 	mux.HandleFunc("/api/logs", s.handleLogs)
 
-	return mux
+	return localOriginGuard(mux)
+}
+
+func isAllowedLocalOrigin(origin, reqHost string) bool {
+	if strings.TrimSpace(origin) == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return false
+	}
+	origHost := strings.ToLower(u.Hostname())
+	if origHost == "127.0.0.1" || origHost == "localhost" || origHost == "::1" {
+		return true
+	}
+	if reqHost != "" {
+		h := reqHost
+		if parsedHost, _, splitErr := net.SplitHostPort(reqHost); splitErr == nil {
+			h = parsedHost
+		}
+		if origHost == strings.ToLower(h) {
+			return true
+		}
+	}
+	return false
+}
+
+// localOriginGuard blocks cross-origin browser CSRF against local --web API endpoints
+// (e.g. POST /api/settings setting CustomRunnerCmd) while allowing same-origin UI and CLI calls.
+func localOriginGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+			if !isAllowedLocalOrigin(r.Header.Get("Origin"), r.Host) {
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-origin request blocked"})
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -310,7 +350,7 @@ func (s *Server) handleGameUninstall(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST only"})
 		return
 	}
-	if s.runMgr.State().Running {
+	if s.runMgr.IsRunning() {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "Stop the game before uninstalling"})
 		return
 	}
@@ -386,6 +426,10 @@ func maybeAutoUpdateClient() {
 	if os.Getenv("ARKNIGHTS_LAUNCHER_REEXEC") == "1" {
 		return
 	}
+	sourceBin := strings.TrimSpace(os.Getenv("ARKNIGHTS_DEV_SYNC_BIN"))
+	if sourceBin == "" {
+		return
+	}
 	exePath, err := os.Executable()
 	if err != nil {
 		return
@@ -401,7 +445,6 @@ func maybeAutoUpdateClient() {
 	if exePath != installedBin {
 		return
 	}
-	sourceBin := filepath.Join(home, ".gemini", "antigravity", "scratch", "arknights-linux-launcher", "dist", "Arknights-EN-Linux-Launcher")
 	updated, err := syncInstalledBinary(exePath, sourceBin, 1024*1024)
 	if err != nil || !updated {
 		return

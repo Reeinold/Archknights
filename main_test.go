@@ -14,6 +14,7 @@ import (
 )
 
 func TestWebServerEndpoints(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	mockYostar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/launcher/game/config":
@@ -112,5 +113,31 @@ func TestSyncInstalledBinary(t *testing.T) {
 	}
 	if updated2 {
 		t.Fatal("expected no update when timestamps match")
+	}
+}
+
+func TestWebServerBlocksCrossOriginMutations(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	settings := config.DefaultSettings()
+	settings.GameDir = t.TempDir()
+	srv := NewServer(settings)
+	handler := srv.routes()
+
+	// Cross-origin POST must be rejected with 403
+	req := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{}`))
+	req.Host = "127.0.0.1:8765"
+	req.Header.Set("Origin", "https://evil.example")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-origin POST, got %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	// Same-origin localhost POST must NOT be blocked by CSRF middleware
+	if !isAllowedLocalOrigin("http://127.0.0.1:8765", "127.0.0.1:8765") || !isAllowedLocalOrigin("http://localhost:8765", "127.0.0.1:8765") {
+		t.Fatal("expected localhost origins to be allowed")
+	}
+	if isAllowedLocalOrigin("https://evil.example", "127.0.0.1:8765") || isAllowedLocalOrigin("javascript:alert(1)", "127.0.0.1:8765") {
+		t.Fatal("expected non-local / malformed origins to be rejected")
 	}
 }

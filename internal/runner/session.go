@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,16 +72,21 @@ func readTailBytes(path string, maxBytes int64) (string, error) {
 		offset = size - maxBytes
 	}
 	if offset > 0 {
-		if _, err := f.Seek(offset, 0); err != nil {
+		if _, err := f.Seek(offset, io.SeekStart); err != nil {
 			return "", err
 		}
 	}
-	buf := make([]byte, size-offset)
-	n, err := f.Read(buf)
-	if err != nil && n == 0 {
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes))
+	if err != nil && len(data) == 0 {
 		return "", err
 	}
-	return string(buf[:n]), nil
+	text := string(data)
+	if offset > 0 {
+		if nl := strings.IndexByte(text, '\n'); nl >= 0 && nl+1 < len(text) {
+			text = text[nl+1:]
+		}
+	}
+	return text, nil
 }
 
 func clearDirContents(dir string) {

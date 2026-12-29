@@ -120,6 +120,9 @@ typedef struct {
     int registered;
     guint32 menu_revision;
 
+    char *icon_name;
+    char *icon_theme_path;
+
     unsigned char *argb24;
     unsigned char *argb32;
     unsigned char *argb64;
@@ -231,8 +234,8 @@ static GVariant *sni_get_property(
     if (g_strcmp0(prop_name, "Title") == 0) return g_variant_new_string("Archknights");
     if (g_strcmp0(prop_name, "Status") == 0) return g_variant_new_string("Active");
     if (g_strcmp0(prop_name, "WindowId") == 0) return g_variant_new_int32(0);
-    if (g_strcmp0(prop_name, "IconThemePath") == 0) return g_variant_new_string("");
-    if (g_strcmp0(prop_name, "IconName") == 0) return g_variant_new_string("");
+    if (g_strcmp0(prop_name, "IconThemePath") == 0) return g_variant_new_string(T.icon_theme_path ? T.icon_theme_path : "");
+    if (g_strcmp0(prop_name, "IconName") == 0) return g_variant_new_string(T.icon_name ? T.icon_name : "");
     if (g_strcmp0(prop_name, "IconPixmap") == 0) return build_icon_pixmap_variant();
     if (g_strcmp0(prop_name, "OverlayIconName") == 0) return g_variant_new_string("");
     if (g_strcmp0(prop_name, "OverlayIconPixmap") == 0) return build_empty_pixmap_array();
@@ -242,7 +245,7 @@ static GVariant *sni_get_property(
     if (g_strcmp0(prop_name, "ItemIsMenu") == 0) return g_variant_new_boolean(FALSE);
     if (g_strcmp0(prop_name, "Menu") == 0) return g_variant_new_object_path("/MenuBar");
     if (g_strcmp0(prop_name, "ToolTip") == 0) {
-        return g_variant_new("(s@a(iiay)ss)", "", build_empty_pixmap_array(),
+        return g_variant_new("(s@a(iiay)ss)", T.icon_name ? T.icon_name : "", build_empty_pixmap_array(),
                              "Archknights", "Click: Show/Hide · Right-click: Run / Show / Quit");
     }
     return NULL;
@@ -362,6 +365,9 @@ static GVariant *menu_get_property(
     if (g_strcmp0(prop_name, "IconThemePath") == 0) {
         GVariantBuilder b;
         g_variant_builder_init(&b, G_VARIANT_TYPE("as"));
+        if (T.icon_theme_path && T.icon_theme_path[0]) {
+            g_variant_builder_add(&b, "s", T.icon_theme_path);
+        }
         return g_variant_builder_end(&b);
     }
     return NULL;
@@ -389,6 +395,12 @@ static void on_register_done(GObject *src, GAsyncResult *res, gpointer u) {
     tray_log("Registered /StatusNotifierItem with StatusNotifierWatcher (bus %s)",
              g_dbus_connection_get_unique_name(T.conn));
     if (T.conn) {
+        if (T.icon_theme_path && T.icon_theme_path[0]) {
+            g_dbus_connection_emit_signal(
+                T.conn, NULL, "/StatusNotifierItem", "org.kde.StatusNotifierItem",
+                "NewIconThemePath", g_variant_new("(s)", T.icon_theme_path), NULL
+            );
+        }
         g_dbus_connection_emit_signal(T.conn, NULL, "/StatusNotifierItem", "org.kde.StatusNotifierItem", "NewIcon", NULL, NULL);
         g_dbus_connection_emit_signal(T.conn, NULL, "/StatusNotifierItem", "org.kde.StatusNotifierItem", "NewStatus", g_variant_new("(s)", "Active"), NULL);
     }
@@ -428,6 +440,8 @@ static void on_watcher_vanished(GDBusConnection *conn, const gchar *name, gpoint
 }
 
 void tray_init(
+    const char *icon_name,
+    const char *icon_theme_path,
     const unsigned char *argb24,
     const unsigned char *argb32,
     const unsigned char *argb64,
@@ -440,6 +454,12 @@ void tray_init(
     T.lbl_run = g_strdup("Run Arknights");
     T.lbl_show = g_strdup("Show Launcher");
     T.lbl_quit = g_strdup("Quit");
+    T.icon_name = (icon_name && icon_name[0]) ? g_strdup(icon_name) : NULL;
+    T.icon_theme_path = (icon_theme_path && icon_theme_path[0]) ? g_strdup(icon_theme_path) : NULL;
+
+    tray_log("Tray icon configured (name=%s, theme_path=%s)",
+             T.icon_name ? T.icon_name : "<pixmap-only>",
+             T.icon_theme_path ? T.icon_theme_path : "");
 
     if (argb24) T.argb24 = g_memdup2(argb24, 24 * 24 * 4);
     if (argb32) T.argb32 = g_memdup2(argb32, 32 * 32 * 4);
@@ -552,6 +572,8 @@ void tray_shutdown(void) {
     }
     if (T.sni_info) { g_dbus_node_info_unref(T.sni_info); T.sni_info = NULL; }
     if (T.menu_info) { g_dbus_node_info_unref(T.menu_info); T.menu_info = NULL; }
+    g_free(T.icon_name); T.icon_name = NULL;
+    g_free(T.icon_theme_path); T.icon_theme_path = NULL;
     g_free(T.argb24); T.argb24 = NULL;
     g_free(T.argb32); T.argb32 = NULL;
     g_free(T.argb64); T.argb64 = NULL;

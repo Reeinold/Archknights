@@ -4,13 +4,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BIN_DIR="$HOME/.local/bin"
 APP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps"
+PIXMAP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/pixmaps"
 
-mkdir -p "$BIN_DIR" "$APP_DIR" "$ICON_DIR"
+mkdir -p "$BIN_DIR" "$APP_DIR" "$ICON_DIR" "$PIXMAP_DIR"
 
 cp --remove-destination "$SCRIPT_DIR/arknights-linux-launcher" "$BIN_DIR/arknights-linux-launcher"
 chmod +x "$BIN_DIR/arknights-linux-launcher"
 
 cp "$SCRIPT_DIR/assets/icon.png" "$ICON_DIR/com.community.arknights.linuxlauncher.png"
+cp "$SCRIPT_DIR/assets/icon.png" "$PIXMAP_DIR/com.community.arknights.linuxlauncher.png"
 
 cat > "$APP_DIR/arknights-linux-launcher.desktop" <<EOF
 [Desktop Entry]

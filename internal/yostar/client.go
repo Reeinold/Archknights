@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -187,6 +188,7 @@ type Client struct {
 	GameTag    string
 	Version    string
 	Salt       string
+	mu         sync.RWMutex
 	HTTPClient *http.Client
 }
 
@@ -202,6 +204,26 @@ func NewClient() *Client {
 	}
 }
 
+func (c *Client) httpClient() *http.Client {
+	c.mu.RLock()
+	hc := c.HTTPClient
+	c.mu.RUnlock()
+	if hc == nil {
+		return http.DefaultClient
+	}
+	return hc
+}
+
+// Do executes req using the client's current HTTPClient safely under concurrent SetProxy updates.
+func (c *Client) Do(req *http.Request) (*http.Response, error) {
+	return c.httpClient().Do(req)
+}
+
+// Transport returns the client's current HTTP RoundTripper safely.
+func (c *Client) Transport() http.RoundTripper {
+	return c.httpClient().Transport
+}
+
 func (c *Client) SetProxy(proxyURL string) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	if strings.TrimSpace(proxyURL) != "" {
@@ -211,10 +233,13 @@ func (c *Client) SetProxy(proxyURL string) {
 	} else {
 		transport.Proxy = http.ProxyFromEnvironment
 	}
-	c.HTTPClient = &http.Client{
+	next := &http.Client{
 		Timeout:   45 * time.Second,
 		Transport: transport,
 	}
+	c.mu.Lock()
+	c.HTTPClient = next
+	c.mu.Unlock()
 }
 
 func (c *Client) getSignedJSON(ctx context.Context, endpoint string, out any) error {
@@ -238,7 +263,7 @@ func (c *Client) getSignedJSON(ctx context.Context, endpoint string, out any) er
 		req.Header.Set("Cache-Control", "no-cache")
 		req.Header.Set("Pragma", "no-cache")
 
-		resp, err := c.HTTPClient.Do(req)
+		resp, err := c.Do(req)
 		if err != nil {
 			lastErr = err
 			if attempt == 0 && ctx.Err() == nil {
@@ -357,7 +382,7 @@ func (c *Client) FetchManifest(ctx context.Context, version, filePath string) (*
 	}
 	req.Header.Set("Cache-Control", "no-cache")
 
-	resp, err := c.HTTPClient.Do(req)
+	resp, err := c.Do(req)
 	if err != nil {
 		return nil, manifestURL, err
 	}

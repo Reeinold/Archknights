@@ -195,3 +195,31 @@ func TestDownloadAndInstallAtomic(t *testing.T) {
 		t.Fatal("installed binary does not match downloaded ELF")
 	}
 }
+
+func TestDownloadAndInstallFailsFastOnReadOnlyDir(t *testing.T) {
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		http.Error(w, "should not be called", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	roDir := t.TempDir()
+	if err := os.Chmod(roDir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(roDir, 0o755) }()
+
+	rel := &ReleaseInfo{
+		TagName:   "v1.0.1",
+		AssetName: "Archknights-v1.0.1-linux-x86_64.tar.gz",
+		AssetURL:  srv.URL + "/asset",
+	}
+	err := DownloadAndInstall(context.Background(), rel, filepath.Join(roDir, "arknights-linux-launcher"), "")
+	if err == nil {
+		t.Fatal("expected permission error for read-only install directory")
+	}
+	if hits != 0 {
+		t.Fatalf("expected pre-flight write check to fail before downloading, got %d HTTP hits", hits)
+	}
+}

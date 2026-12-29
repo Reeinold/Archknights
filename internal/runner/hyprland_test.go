@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"arknights-linux-launcher/internal/config"
 )
 
 func boolPtr(b bool) *bool { return &b }
@@ -259,7 +261,7 @@ func TestPlanNewsOverlayActions(t *testing.T) {
 		state := newNewsOverlayState()
 		clients := []hyprClient{
 			{Address: "0x1", Mapped: true, Hidden: false, Visible: nil, Floating: true, Class: "steam_proton", Title: "Arknights", Fullscreen: 0, FocusHistoryID: 1, Workspace: mkWS(3)},
-			{Address: "0x2", Mapped: true, Hidden: false, Visible: nil, Floating: true, Class: "steam_proton", Title: "Form", Size: [2]int{960, 520}, AllowedOverFullscreen: true, FocusHistoryID: 0, Workspace: mkWS(3)},
+			{Address: "0x2", Mapped: true, Hidden: false, Visible: nil, Floating: true, Class: "steam_proton", Title: "Form", Size: [2]int{960, 520}, At: [2]int{480, 340}, AllowedOverFullscreen: true, FocusHistoryID: 0, Workspace: mkWS(3)},
 		}
 		acts := planNewsOverlayActions(clients, state, monW, monH, now)
 		if len(acts) != 1 || !acts[0].FirstPass {
@@ -268,6 +270,32 @@ func TestPlanNewsOverlayActions(t *testing.T) {
 		// Subsequent check must NOT spam raise due to nil Visible defaulting to false.
 		if acts = planNewsOverlayActions(clients, state, monW, monH, now.Add(500*time.Millisecond)); len(acts) != 0 {
 			t.Fatalf("expected no spam when Visible is nil (older Hyprland), got %+v", acts)
+		}
+	})
+
+	// 11. Floating Form stuck at top-left (0,0) -> re-center with exact ForceMove coordinates, then stop once centered.
+	t.Run("RecentersFormStuckAtTopLeft", func(t *testing.T) {
+		state := newNewsOverlayState()
+		clientsTopLeft := []hyprClient{
+			{Address: "0x1", Mapped: true, Visible: boolPtr(true), Floating: true, Class: "steam_proton", Title: "Arknights", Fullscreen: 0, FocusHistoryID: 1, Workspace: mkWS(3)},
+			{Address: "0x2", Mapped: true, Visible: boolPtr(true), Floating: true, Class: "steam_proton", Title: "Form", Size: [2]int{960, 520}, At: [2]int{0, 0}, AllowedOverFullscreen: true, FocusHistoryID: 0, Workspace: mkWS(3)},
+		}
+		acts := planNewsOverlayActions(clientsTopLeft, state, monW, monH, now)
+		if len(acts) != 1 || !acts[0].ForceMove || acts[0].MoveX != 480 || acts[0].MoveY != 340 {
+			t.Fatalf("expected initial forced center (480,340), got %+v", acts)
+		}
+		// Still stuck at (0,0) after urgent cooldown -> recover again.
+		acts = planNewsOverlayActions(clientsTopLeft, state, monW, monH, now.Add(200*time.Millisecond))
+		if len(acts) != 1 || acts[0].FirstPass || !acts[0].ForceMove || acts[0].MoveX != 480 || acts[0].MoveY != 340 {
+			t.Fatalf("expected follow-up recenter for top-left Form, got %+v", acts)
+		}
+		// Once centered at (480,340) -> no further actions.
+		clientsCentered := []hyprClient{
+			clientsTopLeft[0],
+			{Address: "0x2", Mapped: true, Visible: boolPtr(true), Floating: true, Class: "steam_proton", Title: "Form", Size: [2]int{960, 520}, At: [2]int{480, 340}, AllowedOverFullscreen: true, FocusHistoryID: 0, Workspace: mkWS(3)},
+		}
+		if acts = planNewsOverlayActions(clientsCentered, state, monW, monH, now.Add(400*time.Millisecond)); len(acts) != 0 {
+			t.Fatalf("expected no spam once Form is centered, got %+v", acts)
 		}
 	})
 }
@@ -287,6 +315,9 @@ func TestBuildRaiseNewsCommandsAndRules(t *testing.T) {
 		StripFormFS:   true,
 		ResizeW:       1075,
 		ResizeH:       576,
+		ForceMove:     true,
+		MoveX:         422,
+		MoveY:         312,
 		FirstPass:     true,
 	}
 
@@ -295,7 +326,7 @@ func TestBuildRaiseNewsCommandsAndRules(t *testing.T) {
 	if strings.Contains(joined, "float({ action = 'set'") {
 		t.Fatalf("must NEVER pass action = 'set' to hl.dsp.window.float (silently toggles!): %s", joined)
 	}
-	fsIdx, floatIdx, resizeIdx := -1, -1, -1
+	fsIdx, floatIdx, resizeIdx, centerIdx, moveIdx := -1, -1, -1, -1, -1
 	for i, c := range cmds {
 		if strings.Contains(c, "fullscreen_state({ internal = 0, client = 0, action = 'set'") {
 			fsIdx = i
@@ -306,12 +337,21 @@ func TestBuildRaiseNewsCommandsAndRules(t *testing.T) {
 		if strings.Contains(c, "hl.dsp.window.resize({ x = 1075, y = 576, relative = false") {
 			resizeIdx = i
 		}
+		if strings.Contains(c, "hl.dsp.window.center(") {
+			centerIdx = i
+		}
+		if strings.Contains(c, "hl.dsp.window.move({ x = 422, y = 312, relative = false") {
+			moveIdx = i
+		}
 	}
-	if fsIdx < 0 || floatIdx < 0 || resizeIdx < 0 {
-		t.Fatalf("missing expected commands (fs=%d float=%d resize=%d): %s", fsIdx, floatIdx, resizeIdx, joined)
+	if fsIdx < 0 || floatIdx < 0 || resizeIdx < 0 || centerIdx < 0 || moveIdx < 0 {
+		t.Fatalf("missing expected commands (fs=%d float=%d resize=%d center=%d move=%d): %s", fsIdx, floatIdx, resizeIdx, centerIdx, moveIdx, joined)
 	}
 	if fsIdx >= floatIdx {
 		t.Fatalf("fullscreen_state (%d) must run before window.float (%d): %s", fsIdx, floatIdx, joined)
+	}
+	if moveIdx <= centerIdx {
+		t.Fatalf("window.move (%d) must run after window.center (%d): %s", moveIdx, centerIdx, joined)
 	}
 
 	// Classic Hyprland (<0.57) rules & dispatcher path
@@ -321,7 +361,7 @@ func TestBuildRaiseNewsCommandsAndRules(t *testing.T) {
 	}
 	cc := buildRaiseNewsCommandsClassic(act)
 	cJoined := strings.Join(cc, "\n")
-	cFS, cFloat, cResize, cCenter, cTop, cBring := -1, -1, -1, -1, -1, -1
+	cFS, cFloat, cResize, cCenter, cMove, cTop, cBring := -1, -1, -1, -1, -1, -1, -1
 	for i, c := range cc {
 		switch {
 		case strings.Contains(c, "fullscreenstate 0 0"):
@@ -332,17 +372,22 @@ func TestBuildRaiseNewsCommandsAndRules(t *testing.T) {
 			cResize = i
 		case c == "dispatch centerwindow":
 			cCenter = i
+		case strings.Contains(c, "movewindowpixel exact 422 312,address:0x2"):
+			cMove = i
 		case strings.Contains(c, "alterzorder top,address:0x2"):
 			cTop = i
 		case c == "dispatch bringactivetotop":
 			cBring = i
 		}
 	}
-	if cFS < 0 || cFloat < 0 || cResize < 0 || cCenter < 0 || cTop < 0 || cBring < 0 {
+	if cFS < 0 || cFloat < 0 || cResize < 0 || cCenter < 0 || cMove < 0 || cTop < 0 || cBring < 0 {
 		t.Fatalf("missing expected classic commands: %s", cJoined)
 	}
 	if cFS >= cFloat {
 		t.Fatalf("classic fullscreenstate (%d) must run before setfloating (%d): %s", cFS, cFloat, cJoined)
+	}
+	if cMove <= cCenter {
+		t.Fatalf("classic movewindowpixel (%d) must run after centerwindow (%d): %s", cMove, cCenter, cJoined)
 	}
 }
 
@@ -365,8 +410,32 @@ func TestBuildPerfPresetEnvAcrossHardware(t *testing.T) {
 	if amd["PROTON_HIDE_NVIDIA_GPU"] != "1" || amd["PROTON_USE_NTSYNC"] != "1" {
 		t.Fatalf("AMD+ntsync flags missing: %v", amd)
 	}
-	if !strings.Contains(amd["DXVK_CONFIG"], "numCompilerThreads=4") || !strings.Contains(amd["DXVK_CONFIG"], "maxFrameLatency=2") || !strings.Contains(amd["DXVK_CONFIG"], "maxFrameRate=120") {
+	if !strings.Contains(amd["DXVK_CONFIG"], "numCompilerThreads=2") || !strings.Contains(amd["DXVK_CONFIG"], "maxFrameLatency=2") {
 		t.Fatalf("unexpected AMD DXVK_CONFIG: %q", amd["DXVK_CONFIG"])
+	}
+	if !strings.Contains(amd["DXVK_CONFIG"], "dxvk.enableGraphicsPipelineLibrary=True") || strings.Contains(amd["DXVK_CONFIG"], "enableGraphicsPipelineLibrary=Auto") {
+		t.Fatalf("DXVK GPL must use True (avoids background re-optimization spikes on CPU-bound Arknights): %q", amd["DXVK_CONFIG"])
+	}
+	if !strings.Contains(amd["DXVK_CONFIG"], "dxvk.enableMemoryDefrag=False") || strings.Contains(amd["DXVK_CONFIG"], "enableMemoryDefrag=Auto") {
+		t.Fatalf("expected dxvk.enableMemoryDefrag=False (not Auto) in DXVK_CONFIG: %q", amd["DXVK_CONFIG"])
+	}
+	if strings.Contains(amd["DXVK_CONFIG"], "maxFrameRate") || strings.Contains(amd["DXVK_CONFIG"], "syncInterval") {
+		t.Fatalf("DXVK_CONFIG must not force maxFrameRate or syncInterval: %q", amd["DXVK_CONFIG"])
+	}
+	if _, ok := amd["MESA_VK_WSI_PRESENT_MODE"]; ok {
+		t.Fatalf("must not force MESA_VK_WSI_PRESENT_MODE (VSync): %v", amd)
+	}
+	if amd["WINEDEBUG"] != "-all" || amd["DXVK_LOG_LEVEL"] != "none" {
+		t.Fatalf("expected low-overhead logging defaults (WINEDEBUG=-all, DXVK_LOG_LEVEL=none), got %q / %q", amd["WINEDEBUG"], amd["DXVK_LOG_LEVEL"])
+	}
+	if amd["WINE_LARGE_ADDRESS_AWARE"] != "1" || amd["PULSE_LATENCY_MSEC"] != "60" {
+		t.Fatalf("expected WINE_LARGE_ADDRESS_AWARE=1 and PULSE_LATENCY_MSEC=60, got %q / %q", amd["WINE_LARGE_ADDRESS_AWARE"], amd["PULSE_LATENCY_MSEC"])
+	}
+	if _, ok := amd["__GL_SHADER_DISK_CACHE"]; ok {
+		t.Fatalf("AMD must not set NVIDIA __GL_SHADER_DISK_CACHE: %v", amd)
+	}
+	if _, ok := amd["__GL_THREADED_OPTIMIZATIONS"]; ok {
+		t.Fatalf("AMD must not set NVIDIA __GL_THREADED_OPTIMIZATIONS: %v", amd)
 	}
 
 	// NVIDIA-only, 8 threads, no /dev/ntsync
@@ -383,11 +452,14 @@ func TestBuildPerfPresetEnvAcrossHardware(t *testing.T) {
 	if _, ok := nv["PROTON_USE_NTSYNC"]; ok {
 		t.Fatalf("no ntsync must not set PROTON_USE_NTSYNC: %v", nv)
 	}
-	if nv["__GL_SHADER_DISK_CACHE_PATH"] == "" {
-		t.Fatalf("NVIDIA should set __GL_SHADER_DISK_CACHE_PATH: %v", nv)
+	if nv["__GL_SHADER_DISK_CACHE_PATH"] == "" || nv["__GL_SHADER_DISK_CACHE"] != "1" || nv["__GL_SHADER_DISK_CACHE_SKIP_CLEANUP"] != "1" {
+		t.Fatalf("NVIDIA should set __GL_SHADER_DISK_CACHE vars: %v", nv)
 	}
-	if !strings.Contains(nv["DXVK_CONFIG"], "numCompilerThreads=2") {
-		t.Fatalf("8T CPU should use numCompilerThreads=2: %q", nv["DXVK_CONFIG"])
+	if _, ok := nv["__GL_THREADED_OPTIMIZATIONS"]; ok {
+		t.Fatalf("NVIDIA DXVK/Vulkan preset must not set OpenGL-only __GL_THREADED_OPTIMIZATIONS: %v", nv)
+	}
+	if !strings.Contains(nv["DXVK_CONFIG"], "numCompilerThreads=1") || !strings.Contains(nv["DXVK_CONFIG"], "enableGraphicsPipelineLibrary=True") {
+		t.Fatalf("8T CPU NVIDIA DXVK_CONFIG unexpected: %q", nv["DXVK_CONFIG"])
 	}
 
 	// Intel-only, 4 threads, /dev/ntsync present
@@ -398,8 +470,31 @@ func TestBuildPerfPresetEnvAcrossHardware(t *testing.T) {
 	if intel["PROTON_HIDE_NVIDIA_GPU"] != "1" || intel["PROTON_USE_NTSYNC"] != "1" {
 		t.Fatalf("Intel+ntsync flags unexpected: %v", intel)
 	}
-	if !strings.Contains(intel["DXVK_CONFIG"], "numCompilerThreads=2") {
-		t.Fatalf("4T CPU should use numCompilerThreads=2: %q", intel["DXVK_CONFIG"])
+	if _, ok := intel["__GL_SHADER_DISK_CACHE"]; ok {
+		t.Fatalf("Intel must not set NVIDIA __GL_SHADER_DISK_CACHE: %v", intel)
+	}
+	if _, ok := intel["__GL_THREADED_OPTIMIZATIONS"]; ok {
+		t.Fatalf("Intel must not set NVIDIA __GL_THREADED_OPTIMIZATIONS: %v", intel)
+	}
+	if !strings.Contains(intel["DXVK_CONFIG"], "numCompilerThreads=1") {
+		t.Fatalf("4T CPU should use numCompilerThreads=1: %q", intel["DXVK_CONFIG"])
+	}
+
+	// Hybrid AMD + NVIDIA laptop with empty winePrefix (no cache dir env vars, NVIDIA must stay visible)
+	hybrid := toMap(buildPerfPresetEnv(gpuVendors{HasAMD: true, HasNVIDIA: true}, 16, true, "", "proton:exp"))
+	if _, ok := hybrid["PROTON_HIDE_NVIDIA_GPU"]; ok {
+		t.Fatalf("hybrid AMD+NVIDIA must not hide NVIDIA GPU: %v", hybrid)
+	}
+	if hybrid["__GL_SHADER_DISK_CACHE"] != "1" || hybrid["AMD_VULKAN_ICD"] != "RADV" {
+		t.Fatalf("hybrid AMD+NVIDIA missing expected vendor tuning: %v", hybrid)
+	}
+	if _, ok := hybrid["__GL_THREADED_OPTIMIZATIONS"]; ok {
+		t.Fatalf("hybrid AMD+NVIDIA must not set OpenGL-only __GL_THREADED_OPTIMIZATIONS: %v", hybrid)
+	}
+	for _, pathVar := range []string{"DXVK_STATE_CACHE_PATH", "VKD3D_SHADER_CACHE_PATH", "MESA_SHADER_CACHE_DIR", "__GL_SHADER_DISK_CACHE_PATH"} {
+		if _, ok := hybrid[pathVar]; ok {
+			t.Fatalf("empty winePrefix must not emit %s: %v", pathVar, hybrid)
+		}
 	}
 
 	// Vendor hex parser
@@ -526,6 +621,7 @@ func TestIsRelevantHyprEvent(t *testing.T) {
 }
 
 func TestAppendEnvPreloadAndEnsureNetGuard(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	soPath := "/tmp/libak_net_guard.so"
 	e1 := appendEnvPreload([]string{"PATH=/usr/bin"}, soPath)
 	if !strings.Contains(strings.Join(e1, "\n"), "LD_PRELOAD="+soPath) {
@@ -548,5 +644,330 @@ func TestAppendEnvPreloadAndEnsureNetGuard(t *testing.T) {
 	}
 	if _, err := os.Stat(gotPath); err != nil {
 		t.Fatalf("expected netguard library on disk: %v", err)
+	}
+}
+
+func TestApplyExtraEnvMergesCompositeVars(t *testing.T) {
+	base := []string{
+		"PATH=/usr/bin",
+		"DXVK_CONFIG=dxgi.maxFrameLatency=3;dxvk.enableGraphicsPipelineLibrary=Auto;dxvk.enableMemoryDefrag=Auto;dxvk.numCompilerThreads=4",
+		"LD_PRELOAD=/home/u/.local/share/arknights-linux-launcher/libak_net_guard.so",
+		"PULSE_LATENCY_MSEC=60",
+	}
+	got := applyExtraEnv(base, map[string]string{
+		"DXVK_CONFIG":        "dxgi.maxFrameLatency=1;dxvk.hud=fps",
+		"LD_PRELOAD":         "/usr/lib/libcustom.so:/home/u/.local/share/arknights-linux-launcher/libak_net_guard.so",
+		"PULSE_LATENCY_MSEC": "90",
+		"  ":                 "ignored",
+	})
+	vals := map[string]string{}
+	for _, kv := range got {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			vals[k] = v
+		}
+	}
+	wantDXVK := "dxgi.maxFrameLatency=3;dxvk.enableGraphicsPipelineLibrary=Auto;dxvk.enableMemoryDefrag=Auto;dxvk.numCompilerThreads=4;dxgi.maxFrameLatency=1;dxvk.hud=fps"
+	if vals["DXVK_CONFIG"] != wantDXVK {
+		t.Fatalf("DXVK_CONFIG = %q, want %q", vals["DXVK_CONFIG"], wantDXVK)
+	}
+	if !strings.Contains(vals["LD_PRELOAD"], "libak_net_guard.so") || !strings.Contains(vals["LD_PRELOAD"], "/usr/lib/libcustom.so") {
+		t.Fatalf("LD_PRELOAD must preserve NetGuard and merge custom lib, got %q", vals["LD_PRELOAD"])
+	}
+	if strings.Count(vals["LD_PRELOAD"], "libak_net_guard.so") != 1 {
+		t.Fatalf("LD_PRELOAD must not duplicate NetGuard, got %q", vals["LD_PRELOAD"])
+	}
+	if vals["PULSE_LATENCY_MSEC"] != "90" {
+		t.Fatalf("ExtraEnv should override scalar PULSE_LATENCY_MSEC, got %q", vals["PULSE_LATENCY_MSEC"])
+	}
+
+	// Explicit empty value allows user opt-out of composite vars
+	cleared := applyExtraEnv(base, map[string]string{"DXVK_CONFIG": "", "LD_PRELOAD": ""})
+	cVals := map[string]string{}
+	for _, kv := range cleared {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			cVals[k] = v
+		}
+	}
+	if cVals["DXVK_CONFIG"] != "" || cVals["LD_PRELOAD"] != "" {
+		t.Fatalf("explicit empty ExtraEnv values should clear composite vars, got %v", cVals)
+	}
+}
+
+func TestBuildUnityPerfArgs(t *testing.T) {
+	cases := []struct {
+		cpus        int
+		wantWorkers string
+	}{
+		{-4, "2"},
+		{0, "2"},
+		{1, "1"},
+		{2, "1"},
+		{4, "2"},
+		{8, "4"},
+		{12, "6"},
+		{16, "6"},
+		{32, "6"},
+	}
+	hasArgPair := func(args []string, key, val string) bool {
+		for i := 0; i+1 < len(args); i++ {
+			if args[i] == key && args[i+1] == val {
+				return true
+			}
+		}
+		return false
+	}
+
+	for _, tc := range cases {
+		got := buildUnityPerfArgs(tc.cpus, nil)
+		joined := strings.Join(got, " ")
+		if strings.Contains(joined, "-job-worker-count=") {
+			t.Fatalf("cpus=%d: -job-worker-count must use space-separated two-token syntax, not '=', got %v", tc.cpus, got)
+		}
+		if strings.Contains(joined, "-memorysetup-") && strings.Contains(joined, "=") {
+			t.Fatalf("cpus=%d: -memorysetup-* flags must use space-separated two-token syntax, not '=', got %v", tc.cpus, got)
+		}
+		if !hasArgPair(got, "-job-worker-count", tc.wantWorkers) {
+			t.Fatalf("cpus=%d: expected [-job-worker-count %s] in %v", tc.cpus, tc.wantWorkers, got)
+		}
+		for _, req := range [][2]string{
+			{"-memorysetup-bucket-allocator-block-size", "8388608"},
+			{"-memorysetup-bucket-allocator-block-count", "8"},
+			{"-memorysetup-temp-allocator-size-main", "16777216"},
+			{"-memorysetup-temp-allocator-size-preload-manager", "8388608"},
+			{"-memorysetup-temp-allocator-size-gfx", "1048576"},
+			{"-memorysetup-cache-allocator-block-size", "16777216"},
+			{"-memorysetup-typetree-allocator-block-size", "8388608"},
+			{"-memorysetup-main-allocator-block-size", "33554432"},
+			{"-memorysetup-thread-allocator-block-size", "33554432"},
+			{"-memorysetup-job-temp-allocator-block-size", "8388608"},
+			{"-memorysetup-job-temp-allocator-block-size-background", "8388608"},
+		} {
+			if !hasArgPair(got, req[0], req[1]) {
+				t.Fatalf("cpus=%d: missing [%s %s] in %v", tc.cpus, req[0], req[1], got)
+			}
+		}
+	}
+
+	// Low-RAM (<8 GiB) systems must use conservative allocator sizes to prevent OOM pressure
+	lowRAMArgs := buildUnityPerfArgsForSystem(8, 4<<30, nil)
+	for _, wantLow := range [][2]string{
+		{"-memorysetup-bucket-allocator-block-size", "4194304"},
+		{"-memorysetup-bucket-allocator-block-count", "4"},
+		{"-memorysetup-temp-allocator-size-main", "8388608"},
+		{"-memorysetup-temp-allocator-size-preload-manager", "4194304"},
+		{"-memorysetup-cache-allocator-block-size", "8388608"},
+		{"-memorysetup-main-allocator-block-size", "16777216"},
+		{"-memorysetup-job-temp-allocator-block-size", "4194304"},
+		{"-memorysetup-job-temp-allocator-block-size-background", "4194304"},
+	} {
+		if !hasArgPair(lowRAMArgs, wantLow[0], wantLow[1]) {
+			t.Fatalf("4 GiB low-RAM profile missing [%s %s] in %v", wantLow[0], wantLow[1], lowRAMArgs)
+		}
+	}
+
+	// Must preserve existing args without mutating caller slice or duplicating overridden keys
+	orig := []string{
+		"--custom",
+		"-job-worker-count", "4",
+		"-memorysetup-bucket-allocator-block-size", "4194304",
+		"-MemorySetup-Cache-Allocator-Block-Size = 33554432",
+	}
+	origCopy := append([]string(nil), orig...)
+	got := buildUnityPerfArgs(16, orig)
+	if strings.Join(orig, " ") != strings.Join(origCopy, " ") {
+		t.Fatalf("caller slice mutated: %v", orig)
+	}
+	joined := strings.Join(got, " ")
+	if strings.Count(joined, "job-worker-count") != 1 || !hasArgPair(got, "-job-worker-count", "4") {
+		t.Fatalf("existing -job-worker-count should not be duplicated: %v", got)
+	}
+	if strings.Count(joined, "memorysetup-bucket-allocator-block-size") != 1 {
+		t.Fatalf("existing space-style bucket block size should not be duplicated: %v", got)
+	}
+	if strings.Count(strings.ToLower(joined), "memorysetup-cache-allocator-block-size") != 1 {
+		t.Fatalf("existing case/spaced cache block size should not be duplicated: %v", got)
+	}
+}
+
+func TestAnalyzeUnityPlayerLog(t *testing.T) {
+	if st := analyzeUnityPlayerLog(""); st != (unityPlayerLogStats{}) {
+		t.Fatalf("expected zero stats for empty log, got %+v", st)
+	}
+
+	// Realistic Windows CRLF Player.log snippet where Unity repeats [ALLOC_BUCKET] under multiple Dual Thread Allocators
+	sample := strings.Join([]string{
+		"Unloading 7 Unused Serialized files (Serialized files now loaded: 76)\r",
+		"Total: 428.003000 ms (FindLiveObjects: 21.1 ms CreateObjectMapping: 11.2 ms MarkObjects: 395.410600 ms  DeleteObjects: 0.2 ms)\r",
+		"Total: 598.744300 ms (FindLiveObjects: 5.3 ms CreateObjectMapping: 4.2 ms MarkObjects: 573.565100 ms  DeleteObjects: 15.5 ms)\r",
+		"[ALLOC_TEMP_MAIN]\r",
+		"  Initial Block Size 4.0 MB\r",
+		"  Peak Allocated Bytes 8.0 MB\r",
+		"  Overflow Count 17\r",
+		"[ALLOC_TEMP_Loading.PreloadManager]\r",
+		"  Initial Block Size 256.0 KB\r",
+		"  Overflow Count 1389\r",
+		"[ALLOC_TEMP_Background Job.Worker 0]\r",
+		"[ALLOC_TEMP_Job.Worker 0]\r",
+		"[ALLOC_TEMP_Job.Worker 1]\r",
+		"[ALLOC_TEMP_Job.Worker 2]\r",
+		"[ALLOC_DEFAULT] Dual Thread Allocator\r",
+		"    [ALLOC_BUCKET]\r",
+		"      Large Block size 4.0 MB\r",
+		"      Used Block count 2\r",
+		"      Failed Allocations. Bucket layout:\r",
+		"        16B: 6 Subsections = 6144 buckets. Failed count: 1000\r",
+		"        32B: 35 Subsections = 17920 buckets. Failed count: 2500\r",
+		"[ALLOC_TEMP_JOB_ASYNC (Background)]\r",
+		"  Initial Block Size 1.0 MB\r",
+		"  Used Block Count 11\r",
+		"[ALLOC_GFX] Dual Thread Allocator\r",
+		"    [ALLOC_BUCKET]\r",
+		"      Large Block size 4.0 MB\r",
+		"      Used Block count 2\r",
+		"      Failed Allocations. Bucket layout:\r",
+		"        16B: 6 Subsections = 6144 buckets. Failed count: 1000\r",
+		"        32B: 35 Subsections = 17920 buckets. Failed count: 2500\r",
+		"[ALLOC_CACHEOBJECTS_MAIN]\r",
+		"  Requested Block Size 4.0 MB\r",
+		"  Peak Block count 16\r",
+		"[ALLOC_CACHEOBJECTS_THREAD]\r",
+		"  Peak Block count 24\r",
+		"[ALLOC_TYPETREE_MAIN]\r",
+		"  Peak Block count 8\r",
+	}, "\n")
+
+	st := analyzeUnityPlayerLog(sample)
+	if st.BucketFailedTotal != 3500 {
+		t.Fatalf("BucketFailedTotal = %d, want 3500 (must not double-count repeated [ALLOC_BUCKET] sections)", st.BucketFailedTotal)
+	}
+	if st.BucketBlockSize != "4.0 MB" || st.BucketUsedBlocks != 2 || st.TempMainInitSize != "4.0 MB" || st.TempPreloadInitSize != "256.0 KB" || st.CacheMainBlockSize != "4.0 MB" {
+		t.Fatalf("unexpected block sizes: %+v", st)
+	}
+	if st.JobWorkerCount != 3 {
+		t.Fatalf("JobWorkerCount = %d, want 3 (must exclude Background Job.Worker)", st.JobWorkerCount)
+	}
+	if st.TempMainOverflows != 17 || st.TempPreloadOverflows != 1389 {
+		t.Fatalf("unexpected temp overflows: %+v", st)
+	}
+	if st.CacheMainPeakBlocks != 16 || st.CacheThreadPeakBlocks != 24 || st.TypeTreePeakBlocks != 8 || st.JobAsyncUsedBlocks != 11 {
+		t.Fatalf("unexpected cache/typetree/async-job block stats: %+v", st)
+	}
+	if st.PeakUnloadMS < 598.7 || st.PeakUnloadMS > 598.8 || st.PeakMarkObjectsMS < 573.5 || st.PeakMarkObjectsMS > 573.6 {
+		t.Fatalf("unexpected peak GC/Unload stats: %+v", st)
+	}
+
+	// Verify readTailBytes trims partial leading lines cleanly when seeking past start
+	tmpFile := filepath.Join(t.TempDir(), "tail.log")
+	if err := os.WriteFile(tmpFile, []byte("aaaa-cut-prefix\nline-two\nline-three\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tail, err := readTailBytes(tmpFile, 25)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tail != "line-two\nline-three\n" {
+		t.Fatalf("unexpected tail after partial-line trim: %q", tail)
+	}
+
+	// Verify readPreviousPlayerLogSummary picks the NEWEST Player.log across multiple Wine/Proton user dirs
+	pfx := t.TempDir()
+	oldAppDir := filepath.Join(pfx, "pfx", "drive_c", "users", "alice", "AppData", "LocalLow", "Yostar", "Arknights_EN")
+	appDir := filepath.Join(pfx, "pfx", "drive_c", "users", "steamuser", "AppData", "LocalLow", "Yostar", "Arknights_EN")
+	if err := os.MkdirAll(oldAppDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(appDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldLogPath := filepath.Join(oldAppDir, "Player.log")
+	newLogPath := filepath.Join(appDir, "Player.log")
+	if err := os.WriteFile(oldLogPath, []byte("[ALLOC_TEMP_MAIN]\nOverflow Count 999\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldTime := time.Now().Add(-2 * time.Hour)
+	_ = os.Chtimes(oldLogPath, oldTime, oldTime)
+	if err := os.WriteFile(newLogPath, []byte(sample), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	summary := readPreviousPlayerLogSummary(pfx)
+	for _, want := range []string{
+		"peak GC/Unload=598.7ms",
+		"MarkObjects=573.6ms",
+		"jobWorkers=3",
+		"bucketBlock=4.0 MBx2 (failed=3500)",
+		"tempMain=4.0 MB (overflow=17)",
+		"preload=256.0 KB (overflow=1389)",
+		"cacheBlocks=4.0 MB 16/24",
+		"typeTreeBlocks=8",
+		"asyncJobBlocks=11",
+	} {
+		if !strings.Contains(summary, want) {
+			t.Fatalf("readPreviousPlayerLogSummary missing %q in %q", want, summary)
+		}
+	}
+
+	// Missing Player.log returns empty summary
+	if emptySum := readPreviousPlayerLogSummary(t.TempDir()); emptySum != "" {
+		t.Fatalf("expected empty summary for missing Player.log, got %q", emptySum)
+	}
+
+	// Minimal Player.log without cache/typetree/async-job sections omits trailing block counters
+	_ = os.Remove(oldLogPath)
+	if err := os.WriteFile(newLogPath, []byte("[ALLOC_TEMP_MAIN]\nOverflow Count 2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	minSummary := readPreviousPlayerLogSummary(pfx)
+	if !strings.Contains(minSummary, "overflow=2") || strings.Contains(minSummary, "cacheBlocks=") {
+		t.Fatalf("unexpected minimal summary: %q", minSummary)
+	}
+}
+
+func TestManagerLaunchGuard(t *testing.T) {
+	m := NewManager()
+	if m.IsRunning() {
+		t.Fatal("new manager should not report IsRunning=true")
+	}
+	if m.LogSeq() != 0 {
+		t.Fatalf("expected initial LogSeq=0, got %d", m.LogSeq())
+	}
+	for i := 0; i < 405; i++ {
+		m.appendLog("line")
+	}
+	if m.LogSeq() != 405 {
+		t.Fatalf("expected LogSeq=405, got %d", m.LogSeq())
+	}
+	if gotLen := len(m.State().Logs); gotLen != 400 {
+		t.Fatalf("expected capped log length 400, got %d", gotLen)
+	}
+	m.mu.Lock()
+	m.state.Running = true
+	m.mu.Unlock()
+	if !m.IsRunning() {
+		t.Fatal("manager should report IsRunning=true when state.Running is true")
+	}
+	m.mu.Lock()
+	m.state.Running = false
+	m.launching = true
+	m.mu.Unlock()
+
+	err := m.Launch(config.DefaultSettings(), t.TempDir(), "Arknights.exe", nil)
+	if err == nil || !strings.Contains(err.Error(), "already in progress") {
+		t.Fatalf("expected in-progress launch rejection, got %v", err)
+	}
+
+	m.mu.Lock()
+	m.launching = false
+	m.mu.Unlock()
+
+	// Missing exe must fail cleanly and clear m.launching so subsequent launches aren't wedged
+	err = m.Launch(config.DefaultSettings(), t.TempDir(), "Missing.exe", nil)
+	if err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("expected missing exe error, got %v", err)
+	}
+	m.mu.Lock()
+	stillLaunching := m.launching
+	m.mu.Unlock()
+	if stillLaunching {
+		t.Fatal("m.launching must be cleared after early Launch failure")
 	}
 }

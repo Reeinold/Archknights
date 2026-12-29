@@ -12,8 +12,11 @@ typedef void (*TrayLogCallback)(const char *msg);
 #define TRAY_ACTION_QUIT     4
 
 // Starts the D-Bus StatusNotifierItem + com.canonical.dbusmenu tray service.
-// Provides 3 standard ARGB32 pixmap sizes (24, 32, 64) for crisp rendering in Waybar.
+// Provides IconName/IconThemePath for bars that prefer themed icons plus 3 standard
+// ARGB32 pixmap sizes (24, 32, 64) for crisp rendering and fallback in Waybar/Quickshell.
 void tray_init(
+    const char *icon_name,
+    const char *icon_theme_path,
     const unsigned char *argb24,
     const unsigned char *argb32,
     const unsigned char *argb64,

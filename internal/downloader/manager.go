@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -555,7 +556,7 @@ func (m *Manager) downloadAll(
 
 	// Download client without 30s total timeout (streaming large game files)
 	dlClient := &http.Client{
-		Transport: m.client.HTTPClient.Transport,
+		Transport: m.client.Transport(),
 	}
 
 	for w := 0; w < workers; w++ {
@@ -932,12 +933,27 @@ func UninstallGame(gameDir string) (int, error) {
 		return 0, fmt.Errorf("manifest.json not found in %s: %w", absDir, err)
 	}
 	removed := 0
+	dirs := make(map[string]struct{})
 	for _, f := range lm.Files {
 		if p, err := safeJoin(absDir, f.Path); err == nil {
 			if os.Remove(p) == nil {
 				removed++
 			}
+			for d := filepath.Dir(p); len(d) > len(absDir) && strings.HasPrefix(d, absDir+string(filepath.Separator)); d = filepath.Dir(d) {
+				dirs[d] = struct{}{}
+			}
 		}
+	}
+	// Prune empty subdirectories deepest-first without removing absDir or non-empty folders.
+	sortedDirs := make([]string, 0, len(dirs))
+	for d := range dirs {
+		sortedDirs = append(sortedDirs, d)
+	}
+	sort.Slice(sortedDirs, func(i, j int) bool {
+		return len(sortedDirs[i]) > len(sortedDirs[j])
+	})
+	for _, d := range sortedDirs {
+		_ = os.Remove(d)
 	}
 	_ = os.Remove(filepath.Join(absDir, config.ManifestFileName))
 	_ = os.Remove(filepath.Join(absDir, config.GameConfigFileName))

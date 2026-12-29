@@ -52,10 +52,10 @@ const (
 	defaultMonitorW = 1920
 	defaultMonitorH = 1200
 
-	newsSettleWindow   = 2 * time.Second
+	newsSettleWindow   = 3 * time.Second
 	newsRaiseCooldown  = 250 * time.Millisecond
 	newsUrgentCooldown = 100 * time.Millisecond
-	newsMaxSettleCount = 4
+	newsMaxSettleCount = 8
 )
 
 type hyprClient struct {
@@ -80,6 +80,8 @@ type hyprClient struct {
 
 type hyprMonitor struct {
 	ID      int     `json:"id"`
+	X       int     `json:"x"`
+	Y       int     `json:"y"`
 	Width   int     `json:"width"`
 	Height  int     `json:"height"`
 	Scale   float64 `json:"scale"`
@@ -102,6 +104,9 @@ type newsOverlayAction struct {
 	StripFormFS   bool
 	ResizeW       int
 	ResizeH       int
+	ForceMove     bool
+	MoveX         int
+	MoveY         int
 	RestoreFS     int
 	FirstPass     bool
 }
@@ -145,6 +150,25 @@ func targetNewsPopupSize(monW, monH int) (int, int) {
 		monH = defaultMonitorH
 	}
 	return clampInt(monW*56/100, 860, 1200), clampInt(monH*48/100, 480, 700)
+}
+
+func targetNewsCenter(monW, monH, w, h int) (int, int) {
+	return clampInt((monW-w)/2, 0, monW), clampInt((monH-h)/2, 0, monH)
+}
+
+func isFormOffCenter(form hyprClient, centerX, centerY int) bool {
+	if form.Size[0] <= 0 || form.Size[1] <= 0 {
+		return false
+	}
+	dx := form.At[0] - centerX
+	if dx < 0 {
+		dx = -dx
+	}
+	dy := form.At[1] - centerY
+	if dy < 0 {
+		dy = -dy
+	}
+	return dx > 40 || dy > 40
 }
 
 func (c hyprClient) isVisible() bool {
@@ -267,6 +291,23 @@ func planNewsOverlayActions(clients []hyprClient, state *newsOverlayState, monW,
 			state.lastGameAddr = ark.Address
 		}
 
+		w, h := form.Size[0], form.Size[1]
+		resizeW, resizeH := 0, 0
+		oversized := w > monW*80/100 || h > monH*80/100
+		tiny := (w > 0 && w < 320) || (h > 0 && h < 200)
+		if oversized || tiny {
+			resizeW, resizeH = popupW, popupH
+		}
+		effW, effH := w, h
+		if resizeW > 0 && resizeH > 0 {
+			effW, effH = resizeW, resizeH
+		} else if effW <= 0 || effH <= 0 {
+			effW, effH = popupW, popupH
+		}
+		centerX, centerY := targetNewsCenter(monW, monH, effW, effH)
+		offCenter := isFormOffCenter(form, centerX, centerY)
+		stuckTopLeft := offCenter && form.At[0] <= 48 && form.At[1] <= 64
+
 		hiddenBehindFS := hasArk && ark.Fullscreen != 0 && (!form.AllowedOverFullscreen || !form.isVisible())
 		gameStoleFocus := hasArk && ark.FocusHistoryID == 0 && form.FocusHistoryID > 0
 		formTiledOrFS := !form.Floating || form.Fullscreen != 0
@@ -279,6 +320,8 @@ func planNewsOverlayActions(clients []hyprClient, state *newsOverlayState, monW,
 		} else if (!form.isVisible() || hiddenBehindFS) && now.Sub(st.at) >= newsUrgentCooldown {
 			shouldAct = true
 		} else if formTiledOrFS && gameOrFormFocused && now.Sub(st.at) >= newsUrgentCooldown {
+			shouldAct = true
+		} else if (stuckTopLeft || (offCenter && inSettleWindow)) && gameOrFormFocused && now.Sub(st.at) >= newsUrgentCooldown {
 			shouldAct = true
 		} else if gameStoleFocus && inSettleWindow && now.Sub(st.at) >= newsUrgentCooldown {
 			shouldAct = true
@@ -318,14 +361,6 @@ func planNewsOverlayActions(clients []hyprClient, state *newsOverlayState, monW,
 			lowerGameAddr = ark.Address
 		}
 
-		w, h := form.Size[0], form.Size[1]
-		resizeW, resizeH := 0, 0
-		oversized := w > monW*80/100 || h > monH*80/100
-		tiny := (w > 0 && w < 320) || (h > 0 && h < 200)
-		if oversized || tiny {
-			resizeW, resizeH = popupW, popupH
-		}
-
 		actions = append(actions, newsOverlayAction{
 			Kind:          actionRaiseNews,
 			Addr:          form.Address,
@@ -333,6 +368,9 @@ func planNewsOverlayActions(clients []hyprClient, state *newsOverlayState, monW,
 			StripFormFS:   form.Fullscreen != 0,
 			ResizeW:       resizeW,
 			ResizeH:       resizeH,
+			ForceMove:     true,
+			MoveX:         centerX,
+			MoveY:         centerY,
 			FirstPass:     firstPass,
 		})
 	}
@@ -391,14 +429,14 @@ func classicHyprRulesBatch() string {
 	}, " ; ")
 }
 
-func queryPrimaryMonitorSize(ctx context.Context, bin string) (int, int) {
+func queryPrimaryMonitorRect(ctx context.Context, bin string) (int, int, int, int) {
 	out, err := hyprctlRun(ctx, bin, "-j", "monitors")
 	if err != nil {
-		return defaultMonitorW, defaultMonitorH
+		return 0, 0, defaultMonitorW, defaultMonitorH
 	}
 	var mons []hyprMonitor
 	if json.Unmarshal([]byte(out), &mons) != nil || len(mons) == 0 {
-		return defaultMonitorW, defaultMonitorH
+		return 0, 0, defaultMonitorW, defaultMonitorH
 	}
 	chosen := mons[0]
 	for _, m := range mons {
@@ -413,9 +451,9 @@ func queryPrimaryMonitorSize(ctx context.Context, bin string) (int, int) {
 		h = int(float64(h) / chosen.Scale)
 	}
 	if w <= 0 || h <= 0 {
-		return defaultMonitorW, defaultMonitorH
+		return 0, 0, defaultMonitorW, defaultMonitorH
 	}
-	return w, h
+	return chosen.X, chosen.Y, w, h
 }
 
 func hyprlandSocket2() string {
@@ -496,6 +534,11 @@ func buildRaiseNewsCommands(act newsOverlayAction) []string {
 	}
 	cmds = append(cmds,
 		"dispatch hl.dsp.window.center({ window = "+sel+" })",
+	)
+	if act.ForceMove {
+		cmds = append(cmds, fmt.Sprintf("dispatch hl.dsp.window.move({ x = %d, y = %d, relative = false, window = %s })", act.MoveX, act.MoveY, sel))
+	}
+	cmds = append(cmds,
 		"dispatch hl.dsp.focus({ window = "+sel+" })",
 		"dispatch hl.dsp.window.alter_zorder({ mode = 'top', window = "+sel+" })",
 		"dispatch hl.dsp.window.bring_to_top()",
@@ -522,6 +565,11 @@ func buildRaiseNewsCommandsClassic(act newsOverlayAction) []string {
 	cmds = append(cmds,
 		"dispatch focuswindow address:"+act.Addr,
 		"dispatch centerwindow",
+	)
+	if act.ForceMove {
+		cmds = append(cmds, fmt.Sprintf("dispatch movewindowpixel exact %d %d,address:%s", act.MoveX, act.MoveY, act.Addr))
+	}
+	cmds = append(cmds,
 		"dispatch alterzorder top,address:"+act.Addr,
 		"dispatch bringactivetotop",
 	)
@@ -568,7 +616,7 @@ func WatchHyprlandNews(ctx context.Context, logFn func(string)) {
 		}
 	}
 
-	monW, monH := queryPrimaryMonitorSize(ctx, bin)
+	monX, monY, monW, monH := queryPrimaryMonitorRect(ctx, bin)
 
 	trigger := make(chan struct{}, 1)
 	sockConnected := make(chan bool, 1)
@@ -631,6 +679,10 @@ func WatchHyprlandNews(ctx context.Context, logFn func(string)) {
 			case actionYieldGameFS:
 				yieldGameFullscreen(ctx, bin, act.Addr, useLua, logFn)
 			case actionRaiseNews:
+				if act.ForceMove {
+					act.MoveX += monX
+					act.MoveY += monY
+				}
 				raiseNewsWindow(ctx, bin, act, useLua, logFn)
 			case actionRestoreGameFS:
 				restoreGameFullscreen(ctx, bin, act.Addr, act.RestoreFS, useLua, logFn)
@@ -646,12 +698,14 @@ func WatchHyprlandNews(ctx context.Context, logFn func(string)) {
 			return
 		case <-trigger:
 			check()
-			// re-assert once quickly to catch Wine's post-map focus bounce
-			select {
-			case <-time.After(180 * time.Millisecond):
-				check()
-			case <-ctx.Done():
-				return
+			// re-assert twice to catch Wine/CefViewWing post-map focus bounces and delayed (0,0) moves
+			for _, wait := range []time.Duration{180 * time.Millisecond, 450 * time.Millisecond} {
+				select {
+				case <-time.After(wait):
+					check()
+				case <-ctx.Done():
+					return
+				}
 			}
 		case <-ticker.C:
 			check()
