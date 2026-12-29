@@ -342,7 +342,7 @@ func buildUnityPerfArgsForSystem(numCPU int, totalRAMBytes uint64, existing []st
 		}
 	}
 
-	out := make([]string, 0, len(existing)+11*2+2)
+	out := make([]string, 0, len(existing)+11*2+4)
 	out = append(out, existing...)
 
 	lowRAM := totalRAMBytes > 0 && totalRAMBytes < lowRAMThresholdBytes
@@ -364,12 +364,12 @@ func buildUnityPerfArgsForSystem(numCPU int, totalRAMBytes uint64, existing []st
 	} else {
 		memCandidates = [][2]string{
 			{"memorysetup-bucket-allocator-block-size", "8388608"},
-			{"memorysetup-bucket-allocator-block-count", "8"},
+			{"memorysetup-bucket-allocator-block-count", "12"},
 			{"memorysetup-temp-allocator-size-main", "16777216"},
-			{"memorysetup-temp-allocator-size-preload-manager", "8388608"},
+			{"memorysetup-temp-allocator-size-preload-manager", "16777216"},
 			{"memorysetup-temp-allocator-size-gfx", "1048576"},
-			{"memorysetup-cache-allocator-block-size", "16777216"},
-			{"memorysetup-typetree-allocator-block-size", "8388608"},
+			{"memorysetup-cache-allocator-block-size", "33554432"},
+			{"memorysetup-typetree-allocator-block-size", "16777216"},
 			{"memorysetup-main-allocator-block-size", "33554432"},
 			{"memorysetup-thread-allocator-block-size", "33554432"},
 			{"memorysetup-job-temp-allocator-block-size", "8388608"},
@@ -381,6 +381,9 @@ func buildUnityPerfArgsForSystem(numCPU int, totalRAMBytes uint64, existing []st
 			continue
 		}
 		out = append(out, "-"+kv[0], kv[1])
+	}
+	if !seen["gc-max-time-slice"] {
+		out = append(out, "-gc-max-time-slice", "2")
 	}
 	if !seen["job-worker-count"] {
 		out = append(out, "-job-worker-count", strconv.Itoa(unityJobWorkerCount(numCPU)))

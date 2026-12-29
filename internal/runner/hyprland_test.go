@@ -731,16 +731,17 @@ func TestBuildUnityPerfArgs(t *testing.T) {
 		}
 		for _, req := range [][2]string{
 			{"-memorysetup-bucket-allocator-block-size", "8388608"},
-			{"-memorysetup-bucket-allocator-block-count", "8"},
+			{"-memorysetup-bucket-allocator-block-count", "12"},
 			{"-memorysetup-temp-allocator-size-main", "16777216"},
-			{"-memorysetup-temp-allocator-size-preload-manager", "8388608"},
+			{"-memorysetup-temp-allocator-size-preload-manager", "16777216"},
 			{"-memorysetup-temp-allocator-size-gfx", "1048576"},
-			{"-memorysetup-cache-allocator-block-size", "16777216"},
-			{"-memorysetup-typetree-allocator-block-size", "8388608"},
+			{"-memorysetup-cache-allocator-block-size", "33554432"},
+			{"-memorysetup-typetree-allocator-block-size", "16777216"},
 			{"-memorysetup-main-allocator-block-size", "33554432"},
 			{"-memorysetup-thread-allocator-block-size", "33554432"},
 			{"-memorysetup-job-temp-allocator-block-size", "8388608"},
 			{"-memorysetup-job-temp-allocator-block-size-background", "8388608"},
+			{"-gc-max-time-slice", "2"},
 		} {
 			if !hasArgPair(got, req[0], req[1]) {
 				t.Fatalf("cpus=%d: missing [%s %s] in %v", tc.cpus, req[0], req[1], got)
@@ -759,6 +760,7 @@ func TestBuildUnityPerfArgs(t *testing.T) {
 		{"-memorysetup-main-allocator-block-size", "16777216"},
 		{"-memorysetup-job-temp-allocator-block-size", "4194304"},
 		{"-memorysetup-job-temp-allocator-block-size-background", "4194304"},
+		{"-gc-max-time-slice", "2"},
 	} {
 		if !hasArgPair(lowRAMArgs, wantLow[0], wantLow[1]) {
 			t.Fatalf("4 GiB low-RAM profile missing [%s %s] in %v", wantLow[0], wantLow[1], lowRAMArgs)
@@ -769,6 +771,7 @@ func TestBuildUnityPerfArgs(t *testing.T) {
 	orig := []string{
 		"--custom",
 		"-job-worker-count", "4",
+		"-gc-max-time-slice", "4",
 		"-memorysetup-bucket-allocator-block-size", "4194304",
 		"-MemorySetup-Cache-Allocator-Block-Size = 33554432",
 	}
@@ -780,6 +783,9 @@ func TestBuildUnityPerfArgs(t *testing.T) {
 	joined := strings.Join(got, " ")
 	if strings.Count(joined, "job-worker-count") != 1 || !hasArgPair(got, "-job-worker-count", "4") {
 		t.Fatalf("existing -job-worker-count should not be duplicated: %v", got)
+	}
+	if strings.Count(joined, "gc-max-time-slice") != 1 || !hasArgPair(got, "-gc-max-time-slice", "4") {
+		t.Fatalf("existing -gc-max-time-slice should not be duplicated: %v", got)
 	}
 	if strings.Count(joined, "memorysetup-bucket-allocator-block-size") != 1 {
 		t.Fatalf("existing space-style bucket block size should not be duplicated: %v", got)
